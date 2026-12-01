@@ -232,16 +232,16 @@ function statusConflictOf(a, b) {
 
 /**
  * @param {object[]} transcripts `aboveeList` 的抄字，照拍的順序（一張或兩張）
- * @returns {{rows: object[], pairing: 'single'|'halves'|'mismatch'|'pages'|'noNames',
+ * @returns {{rows: object[], pairing: 'single'|'halves'|'mismatch'|'pages'|'noNames'|'noRows',
  *            counts: {left: number, right: number}|null}}
  *   `halves`：照列的順序對上（畫面上要常駐講出來 —— 它會改變寫進去的東西）；
- *   `mismatch`：列數不一樣，沒配對，右半那幾格空著
+ *   `mismatch`：列數不一樣，沒配對，右半那幾格空著；`noNames`：有列、沒有姓名那一欄；`noRows`：一列都沒讀到（不是沒拍到姓名）
  */
 export function mergeAboveePhotos(transcripts = []) {
   const tables = (transcripts ?? []).map((t, i) => tableOf(t, i));
   const named = tables.filter((t) => t.hasName);
   const unnamed = tables.filter((t) => !t.hasName && t.rows.length);
-  if (!named.length) return { rows: [], pairing: 'noNames', counts: null };
+  if (!named.length) return { rows: [], pairing: unnamed.length ? 'noNames' : 'noRows', counts: null };
 
   if (named.length > 1) {
     // 兩頁（或上下兩半、同一頁拍了兩次）：接起來，別張上同一列的併成一列（`joinPages()`）
@@ -3360,7 +3360,7 @@ export function absentShown(result, customers = []) {
  * 各算一份的話 N 會跟列出來的對不上。
  *
  * - `notes`：照片層級的問題，一種一件（`statusColumn`：沒拍到「預約狀態」那一欄、`mismatch`：左右兩張列數不一樣、
- *   `noNames`：沒有姓名那一欄）。左右兩半正常配上（`halves`）不是問題，不列
+ *   `noNames`：沒有姓名那一欄；`noRows`：一列都沒讀到）。左右兩半正常配上（`halves`）不是問題，不列
  * - `changes`：「要改的」那一塊管的列（`offersChange()`；照列數，同抬頭的「要改 N 段」）
  * - `look`／`later`：「要你看」與收起來的「日子過了還沒結案」—— 打開這一層時定的那幾列排前面（呼叫端記著，之後不跟著跳），
  *   之後才變成要看的（`needsAttention()`）接在後面
@@ -3384,6 +3384,7 @@ export function problemsPage(items = [], plan = null, {
     ...(statusColumnSay({ noStatusColumn }) ? ['statusColumn'] : []),
     ...(pairing === 'mismatch' ? ['mismatch'] : []),
     ...(pairing === 'noNames' ? ['noNames'] : []),
+    ...(pairing === 'noRows' ? ['noRows'] : []),
   ];
   const keys = (fn) => list.filter(fn).map((i) => i.key);
   const changes = keys(offersChange);

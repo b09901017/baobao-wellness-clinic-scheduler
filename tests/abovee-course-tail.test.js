@@ -7,8 +7,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { courseFrom } from '../public/js/domain/abovee.js';
-import { mismatchSay, nearSay, needsAttention, newRowSay, photoDayPlan, readAbovee, resolveItem } from '../public/js/domain/aboveeImport.js';
+import { mergeAboveePhotos, mismatchSay, nearSay, needsAttention, newRowSay, photoDayPlan, readAbovee, resolveItem } from '../public/js/domain/aboveeImport.js';
 import { SEED } from '../public/js/domain/seed.js';
+import { problemsPage } from '../public/js/domain/aboveeImport.js';
+import { aboveeList } from '../functions/transcripts/aboveeList.js';
 
 const MASTER = {
   courses: SEED.courses.map((c) => ({ ...c, active: true })), equipment: SEED.equipment, rooms: SEED.rooms, staff: SEED.staff,
@@ -149,5 +151,21 @@ describe('病歷號對得上、名字讀錯的已取消列（P8）', () => {
     assert.equal(needsAttention(read([prow('ILIB 60', { status: '已取消', name: '王大華' })], ctx())[0]), false);
     assert.equal(needsAttention(read([prow('ILIB 60', { status: '已取消', name: '王大華' })], ctx([{ ...ilib, status: 'cancelled' }]))[0]), false);
     assert.equal(needsAttention(read([prow('ILIB 60', { status: '已取消', name: '陳不明', no: '' })], ctx([ilib]))[0]), false);
+  });
+});
+
+describe('沒拍到表頭（05，P1）', () => {
+  test('提示詞：沒有表頭照內容認欄、課程只抄課程名與分鐘、備註不抄；切掉一半的欄照舊不抄', () => {
+    assert.match(aboveeList.prompt, /沒拍到表頭/);
+    assert.match(aboveeList.prompt, /只有課程名稱與分鐘/);
+    assert.match(aboveeList.prompt, /中心紀錄/);
+    assert.match(aboveeList.prompt, /切掉/);
+    assert.doesNotMatch(aboveeList.schema.properties.columns.description, /看得到欄位名稱/);
+  });
+
+  test('一列都沒讀到跟「沒有姓名那一欄」是兩件事：前一種不叫她去拍姓名那一半', () => {
+    assert.equal(mergeAboveePhotos([{ columns: [], rows: [] }]).pairing, 'noRows');
+    assert.equal(mergeAboveePhotos([{ columns: ['診間', '服務資源'], rows: [['點滴室5', '']] }]).pairing, 'noNames');
+    assert.deepEqual(problemsPage([], null, { pairing: 'noRows' }).notes, ['noRows']);
   });
 });
