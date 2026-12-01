@@ -51,7 +51,7 @@ paths:
 - **提醒每一列只畫自己的**（`warningsByRow()`，靠 `planAbovee()` 每一組的 `at`），**會改變寫入結果的那幾種收著也看得出有事**（`mustSee()`：器材對警示、同一筆裡重疊、超用與到期、品項不一樣、撞期、「健檢不是我排的」那兩句）：辨識結果上是一個紅字短標記（最要緊的一個＋「+N」，短字與先後只在 `warningTag()`，那一列有沒有只問 `rowTag()`），整句在「發現問題」那一頁與點開之後（ADR-0170，推翻 ADR-0138 收著畫那一兩行）；那一頁列哪幾件、N 是多少只問 `problemsPage()`（「app 有、這次照片上沒有」那一塊講什麼、算幾件是 `absentShown()`；**兩頁只畫目前那一頁** —— 同時在的話 `data-abl-row` 會重複）；確認框講「其中 N 段有提醒」（`aboveeConsequences({ flagged })`，ADR-0138）。
 - **沒勾的新的那一列點開才算「勾起來的話：」**（`whatIfChecked()`：當成勾起來整張重跑 `photoDayPlan()`、只讀那一列、不寫回勾；before-golive 09）—— 收著不畫、不進 `mustSee` 的那幾行與確認框的計數；點開著的那一列在別列勾起／拿掉時跟著重畫（`repaintRow()` 認 `openKey`）。
 - **驗證一組時拿的來訪連這一次別組要記的一起算**（`visitsForCheck()`，2026-10-09 審查）：同一張照片上同一位客人別天的那幾段、別人同一天的那一段 —— 只看資料庫裡的話，只買 1 次、照片上三天各一段時三列都不講超用；還沒存的那幾筆要給暫時的 id（`validateVisit()` 靠 id 把自己濾掉）。
-- **整張一起看才認領的欄位（`halfOf`、`timeless`、`repeatOf`、`movedFrom`、`noExam`、`closeBlock`、`statusChange`／`adoptStatus`、`chargeChange`／`adoptCharge`／`chargeLocked`、`move`／`adoptMove`／`moveWarnings`）換一位時要清掉**（`resolveItem()` 的 `next`），**變成「已經記了」時也要清**（`asRecorded()`）：新增一種兩處都加（`ivBeside`、`freedBy`、`ownSlot`、`payerMaybe`、`familyBeside` 也是；`aside` 跟 `rebookedFor` 一樣記著替哪一位看的，不清）。
+- **整張一起看才認領的欄位（`halfOf`、`timeless`、`repeatOf`、`movedFrom`、`noExam`、`closeBlock`、`statusChange`／`adoptStatus`、`chargeChange`／`adoptCharge`／`chargeLocked`、`move`／`adoptMove`／`moveWarnings`）換一位時要清掉**（`resolveItem()` 的 `next`），**變成「已經記了」時也要清**（`asRecorded()`）：新增一種兩處都加（`ivBeside`、`freedBy`、`ownSlot`、`payerMaybe`、`familyBeside`、`stillThere` 也是；`aside` 跟 `rebookedFor` 一樣記著替哪一位看的，不清）。
 - **照片上是三返而接不上健檢、二返而一筆二返額度都沒有 → 不替她按、不勾**（`notMineHintFor()` → `notMineHint`、`newRowSay()` 那一句，ADR-0169，見「健檢不是我排的」那一節（`followups.md`））；她按了那一顆是列上的 `notMine` ＋ `nth`。
 - **同一張照片上的健檢接得上二返**（ADR-0145）：還沒存的那一組只有一套暫時 id（`plannedId()`：`g.visit.id ?? 'abovee:客戶|日期'`），驗證（`visitsForCheck()`）、「接哪一次健檢」那一排（`examChoices(…, items, row)`）、存檔排先後與換 id（`resolveSaved()`）共用 —— 另寫一套的話列得出來的存不下去、或存進一個指到不存在的連結（存檔那一圈以前自己拼一次、只認得暫時的，健檢併進既有那一天時排不到前面）。
 - **這一列自己那一天、這一次才要記的健檢列得出來但按不下去**（`unsaved`，丸子寫「存好才接得上」）：連結記的是來訪 id，而那一段跟這一列同一次寫進去 —— 來訪編輯器同一條；那一天存著的那一份本來就有健檢的照舊接得上。
@@ -79,6 +79,8 @@ paths:
 - 比法只有 `masterData.js` 的 `normalizeAlias()`／`hasAlias()` 一份（`identify.js` 也用它）；**同一種主檔裡兩筆不可以同一個寫法**（`aliasErrors()`，五個 validator 共用），跨種不擋、撞到時 `abovee.js` 的 `courseFrom()` 照品項 → 器材 → 課程（越具體越先）。
 - `courseFrom()` 的順序（整格原字比寫法 → 拆分鐘比品項／器材／課程 → `三返` → 舊表的 `rowShape()`）寫在它的註解裡，**改順序要回去跑 `tests/abovee.test.js` 那張 353 筆寫法的表**。
 - 四步都認不出來才比**差一個字**（`nearFrom()`，ADR-0128：照品項 → 器材 → 課程一種一種數、那一種剛好一筆才算，結果帶 `near` 讓確認層講出來）；`staffFrom()` 也是名字規則都沒人時才拿**她記著的寫法**比差一個字（結尾／開頭那兩條不放寬）；**診間不放寬**。
+- 差一個字也沒有才走第 6 步（ADR-0186）：返字讀錯（`numeralFrom()`，`三反`→三返）與開頭剛好是主檔名字、後面黏了備註（`tailFrom()`）。`near.how`：`tail` 照常勾、`glued`／`numeral` 不先勾（`looseCourse()`，進要你看）；**差一個字有兩筆以上就停，不往這一步猜**。句子在 `nearSay()`（`NEAR_WHY`），黏進來的字只印前 14 個。
+- 課程認不出來的**已取消**列，app 那一格有照片別列沒認走的段 → `cancelledUnread`（要你看、不替她取消）；認不得人的已取消列，病歷號對到剛好一位、他那一段還活著 → `stillThere`（`newRowSay()` 講）。
 - 認人先認課程（`staffRoleFor()`）再分角色比 —— 復能那一列不會被姓李的醫師搶走。
 - **人名的寫法只活在她的主檔上**（真名不進 repo），其餘的（`高能量`、`雪顏亮采`…）種子預填（`EECP20` 2026-10-18 起不是寫法：拆成 EECP＋20 分 → 體驗，ADR-0154）。
 - 拍 Abovee 存檔時由 `aliasWrites()` 寫治療師的（她替認不出的全名選了人之後）；本來就認得的、已經是別人的寫法都不寫。

@@ -262,7 +262,10 @@ function nthOf(name) {
  * 3. 寫死的那個字：`三返`（`nthOf()`）→ n返，借二返的課程
  * 4. 舊表的寫法（`rowShape()`：`任選(60)` → 復能池、還沒選哪一台）
  * 5. **前面都認不出來**才比「差一個字」（`nearFrom()`，ADR-0128）：結果多一格 `near`（照片上的原字、認成哪一筆），
- *    確認層講出來。本來認得的一筆都不會走到這裡
+ *    確認層講出來。本來認得的一筆都不會走到這裡。**差一個字有兩筆以上（不猜）就停**，不往下一步猜
+ * 6. 返字讀錯的（`三反`、`二版`，`numeralFrom()`）與**開頭剛好是主檔上的名字、後面黏了字**（`tailFrom()`，ADR-0186）：
+ *    Abovee 有一種版面，課程右邊是長長的備註，抄字會黏進這一格。`near.how` 講是哪一種 —— `tail`（名字後面是分鐘或空白）照一般的勾，
+ *    `glued`（品項後面直接黏中文）與 `numeral` 不先勾
  *
  * `durationMin` 是結尾的數字（整格對上的是 null —— 那個數字是名字的一部分）：
  * 挑額度時 `SIS 30` 與 `SIS 60` 是兩筆、二返約的時候選 30 或 60（ADR-0122）都讀它。
@@ -273,7 +276,8 @@ function nthOf(name) {
  * @param {string} text
  * @param {{courses?: object[], equipment?: object[], ivProducts?: object[]}} master
  * @returns {{courseId: string, equipmentId: string|null, ivProductId: string|null,
- *            durationMin: number|null, nth: number|null, uncounted: boolean}|null}
+ *            durationMin: number|null, nth: number|null, uncounted: boolean,
+ *            near?: {seen: string, as: string, how?: 'tail'|'glued'|'numeral'}}|null}
  *   `nth`：n返 的第幾返（只有 `三返` 那種寫法有）；`uncounted`：那門課不算次數（ADR-0121）
  */
 export function courseFrom(text, { courses = [], equipment = [], ivProducts = [] } = {}) {
@@ -327,15 +331,68 @@ export function courseFrom(text, { courses = [], equipment = [], ivProducts = []
     || null;
   if (old) return old;
 
-  // 5. 差一個字
-  return nearFrom({ text: s, whole, name, durationMin }, { courses, equipment, ivProducts }, { result, byEquipment, byIv });
+  // 5. 差一個字（有兩筆以上是 `null`：不猜，也不往下一步猜）
+  const near = nearFrom({ text: s, whole, name, durationMin }, { courses, equipment, ivProducts }, { result, byEquipment, byIv });
+  if (near !== undefined) return near;
+
+  // 6. 返字讀錯、後面黏了字
+  const master = { courses, equipment, ivProducts };
+  return numeralFrom(s, name, durationMin, courses, result) ?? tailFrom(s, master);
+}
+
+/**
+ * `三反 30`、`二版 60`：一個中文數字＋一個字、主檔上沒有這個名字 → 返字讀錯（Abovee 上只有 `二返`～`十返` 長這樣）。
+ * 12/1 重放一個月的真截圖，返讀成反、版、板、疾、技、低……都有。`near.how` 是 `numeral`：不先勾、講出來。
+ */
+function numeralFrom(text, name, durationMin, courses, result) {
+  const m = squash(name).match(/^([二三四五六七八九十])\p{Script=Han}$/u);
+  if (!m) return null;
+  const followup = live(courses).find((c) => isFollowupCourse(c.id, live(courses)));
+  if (!followup) return null;
+  const as = `${m[1]}返`;
+  const nth = nthOf(as);
+  const near = { seen: text, as, how: 'numeral' };
+  if (nth) return { ...result(followup, { equipmentId: null, durationMin, nth }), near };
+  return m[1] === '二' ? { ...result(followup, { durationMin }), near } : null;
+}
+
+/**
+ * 開頭剛好是主檔上的名字、後面黏了字（ADR-0186）。拿開頭那一截回去跑 `courseFrom()` 前四步，認得才算：
+ *
+ * 1. 到第一個數字（分鐘）為止：`ILIB 60 備註`、`ILIB 60備註` → `ILIB 60`
+ * 2. 到第一個空白為止：`護心抗老 第一次打` → `護心抗老`
+ * 3. **只有品項**：整個名字（三個中文字以上）後面直接黏中文：`腸道修復組` → 腸道修復，最長的先、同長兩筆不猜。
+ *    課程與器材不放寬 —— `高能量磁場` 不是高能量雷射、`復能換靜脈雷射` 不是復能
+ */
+function tailFrom(text, master) {
+  const exact = (head) => {
+    const hit = courseFrom(head, master);
+    return hit && !hit.near ? hit : null;
+  };
+  const withTail = (hit, as, how) => ({ ...hit, near: { seen: text, as, how } });
+  const timed = text.match(/^\D*\D\s*\d{1,3}(?!\d)(?:\s*(?:mins?|分鐘?))?/i)?.[0]?.trim();
+  const first = text.split(' ')[0];
+  for (const head of [timed, first]) {
+    if (!head || head === text) continue;
+    const hit = exact(head);
+    if (hit) return withTail(hit, head, 'tail');
+  }
+  const cell = squash(text);
+  const names = live(master.ivProducts).flatMap((p) => [p.name, p.shortName, ...(p.aboveeNames ?? [])].filter(Boolean)
+    .map((n) => ({ id: p.id, name: p.name, n: squash(n) })))
+    .filter(({ n }) => /^\p{Script=Han}{3,}$/u.test(n) && cell.startsWith(n))
+    .sort((a, b) => b.n.length - a.n.length);
+  const longest = names.filter(({ n }) => n.length === names[0].n.length);
+  if (!longest.length || new Set(longest.map((x) => x.id)).size > 1) return null;
+  const hit = exact(longest[0].n);
+  return hit ? withTail(hit, longest[0].name, 'glued') : null;
 }
 
 /**
  * 課程那一格前四步都認不出來 → 差一個字的那一筆（ADR-0128）。她 10/6：「圖片辨識參考中的內容應該有助於辨識更準確」。
  *
  * 拿名字的部分（拆掉分鐘的）與整格原字去比主檔的全名、別稱、Abovee 寫法，**照「品項 → 器材 → 課程」一種一種看**：
- * 那一種主檔裡剛好一筆符合就用它、不再往下看；兩筆以上 → null（不猜）。不跨種一起數 ——
+ * 那一種主檔裡剛好一筆符合就用它、不再往下看；兩筆以上 → null（不猜）、一筆都沒有 → `undefined`。不跨種一起數 ——
  * `ILIB` 同時是器材與課程的名字，一起數的話最常見的那一種反而永遠是兩筆。
  * 太短的不放寬（`oneCharOff()`：`二返`／`三返`、`SIS`／`IN`）。
  */
@@ -363,5 +420,5 @@ function nearFrom({ text, whole, name, durationMin }, { courses, equipment, ivPr
     // 照片上的原字（整格）與認成哪一筆 —— 確認層講出來（`aboveeImport.js` 的 `nearSay()`）
     return out ? { ...out, near: { seen: text, as: row.name } } : null;
   }
-  return null;
+  return undefined;
 }

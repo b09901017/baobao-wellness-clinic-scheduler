@@ -860,6 +860,11 @@ function crossCheck(item, found, sameCourse, today) {
  * 可能是她在 Abovee 上換了課程，也可能是課程那一格抄錯了，所以不預設打勾（ADR-0116）。
  */
 export function newRowSay(item) {
+  // 病歷號對得上、名字讀錯的已取消列（P8）：app 上那一位那一段還活著
+  if (item?.kind === 'unknown' && item.stillThere) {
+    const { name, startsAt, what } = item.stillThere;
+    return `病歷號是${name}的、名字對不上；Abovee 上已取消，app 上 ${name} ${startsAt} 的 ${what} 還在 —— 是同一位的話「換一位」選他。`;
+  }
   if (item?.kind !== 'new') return '';
   // 不默默記成一般的一段（09）：她 10/5「拍照時要有寫說"合併扣課"或是可以多問一句」
   if (item.mergeOrphan) return 'Abovee 上勾了合併扣課，照片上找不到另一半 —— 確定是單獨一段再勾。';
@@ -980,10 +985,17 @@ export function nearSay(item) {
   const chart = chartNoSay(item?.who, item?.row?.chartNo, item?.customerId ?? null);
   if (chart) out.push(chart);
   const near = item?.course?.near;
-  if (near) out.push(`課程那一格照片上是「${near.seen}」，差一個字，認成「${near.as}」—— 不對的話點開選`);
+  if (near) out.push(`課程那一格照片上是「${shortCell(near.seen)}」，${NEAR_WHY[near.how] ?? '差一個字'}，認成「${near.as}」—— 不對的話點開選`);
   if (item?.bedless && !item.roomId) out.push(`照片上寫「${item.bedless}」，沒寫哪一床 —— 點開選一間`);
   return out.join('；');
 }
+
+/** 課程那一格怎麼認出來的（`courseFrom()` 的 `near.how`，ADR-0186）；差一個字的那一種沒有 `how`。 */
+const NEAR_WHY = { tail: '後面多了字', glued: '後面黏了字', numeral: '返字讀不清楚' };
+/** 黏進來的備註可能是一長串 —— 只印前面。 */
+const shortCell = (text) => (text.length > 14 ? `${text.slice(0, 14)}…` : text);
+/** 猜的成分比較大的那兩種：講出來、**不先勾**（差一個字、名字後面是分鐘或空白的照常勾）。 */
+const looseCourse = (course) => course?.near?.how === 'glued' || course?.near?.how === 'numeral';
 
 /**
  * 家人用別人的額度的那一列那一句（family-merge-round 03）。跟名字差一個字那幾句同一層（`nearSay()`）：收著的列在「發現問題」那一頁、點開之後。
@@ -1029,6 +1041,8 @@ export function mismatchSay(item) {
         + `app 上是「${app}」—— 沒有改，照 Abovee 現在的樣子再拍一次或去日曆改。`;
     case 'closeBlocked': return `${item.closeBlock ? closeBlockSay(item.closeBlock) : '接的那一次健檢還沒做完'}；${photo}，app 這一段先不改。`;
     case 'halvesDiffer': return `合併扣課兩列的預約狀態不一樣（${halvesTexts(item)}），app 上是「${app}」—— 沒有改，去日曆看那一段。`;
+    case 'cancelledUnread':
+      return `${photo}，課程那一格認不出來（「${shortCell(clean(item.row?.course)) || '空的'}」）；app 上 ${item.ownSlot?.startsAt ?? ''} 有 ${item.ownSlot?.name ?? ''} —— 是它的話去日曆取消。`;
     case 'payerChanged': {
       const comer = item.who?.customer?.name ?? '來的那一位';
       const payer = item.family?.payerName || '別人';
@@ -1075,7 +1089,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null,
     // 扣法跟 app 那一段不一樣（ADR-0154）也是那一位的那一段：換了人重算
     chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null, freedBy: null,
     // 家人的扣課後來才補（abovee-mail-replay/03）：上一位的也不留
-    ownSlot: null, payerMaybe: null, familyBeside: null,
+    ownSlot: null, payerMaybe: null, familyBeside: null, stillThere: null,
     // 照片為準改期（05）也是整張一起看的（`flagMoved()`）—— 換了人就不是那一位的段了
     move: null, adoptMove: false, moveWarnings: null,
     // 「看起來跟另一列是同一段」是整張一起看的（`flagRepeats()`）；換了人由 `markRepeat()` 再看一次
@@ -1093,7 +1107,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null,
     photoTime: item.photoStatus && !item.statusUnread && !item.statusConflict
       ? photoTimeSays(item.photoStatus, item.date, ctx.today) : '',
   };
-  if (!next.customerId) return { ...next, kind: 'unknown', checked: false };
+  if (!next.customerId) return { ...next, kind: 'unknown', checked: false, stillThere: stillThereOf(next, ctx) };
   // **她自己選的人不自動勾**（認人沒認出這一位 —— 選了才能勾，勾是她勾）：新的一段、改狀態、換治療師／診間都是（10/16 審查）。
   // **只有名字對上、沒用號碼核對過的也不勾**（`nameNoChart`，ADR-0160）：app 那一位沒有病歷號、照片上有 ——
   // 照片上可能是另一個同名的人。她勾了，存的時候順便把號碼記上（`chartNoWrites()`）
@@ -1155,6 +1169,17 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null,
       if (at.slots.every(({ index }) => held.has(`${at.visit.id}:${index}`))) {
         verdict = null;
         next.aside = { customerId: next.customerId };
+      }
+    }
+    // 課程認不出來的已取消列（ADR-0186）：app 那一格還有照片別列沒認走的段 → 要她看是不是它。不替她取消（看不出是哪一門）
+    if (!verdict && !rebooked && next.cancelled && !next.course && at.live && others) {
+      const held = takenSlots(others, item.key);
+      const there = at.slots.filter(({ index }) => !held.has(`${at.visit.id}:${index}`));
+      if (there.length) {
+        return {
+          ...next, kind: 'mismatch', reason: 'cancelledUnread', checked: false, existing: { visitId: at.visit.id, date: at.visit.date },
+          ownSlot: { startsAt: next.startsAt, name: there.map(({ slot }) => slotName(slot, ctx.master ?? {}, 'short')).join('、') },
+        };
       }
     }
     if (verdict) {
@@ -1248,8 +1273,20 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null,
   const partialHistory = historyPartial(ctx, next.customerId);
   const checked = recognized && !next.cancelled && photoWantsChecked(next, ctx.today)
     && !next.appCancelledHere && !partialHistory && !notMineHint && !bothSeconds && !next.ivBeside && !next.freedBy
-    && !next.payerMaybe && !next.familyBeside;
+    && !next.payerMaybe && !next.familyBeside && !looseCourse(course);
   return { ...next, kind: 'new', checked, partialHistory };
+}
+
+/**
+ * 認不得人的已取消列（P8）：病歷號對到剛好一位（名字讀錯了，`numberOnly`），他同一天同一個時間同一門課那一段在 app 上還活著 → 講出來。
+ * 以前已取消的認不得人一律不排進「要你看」（ADR-0116：沒有候選可以選），app 上那一段就照樣留著。
+ */
+function stillThereOf(item, ctx) {
+  if (!item.cancelled || item.who?.how !== 'numberOnly' || item.who.candidates?.length !== 1 || !item.date || !item.startsAt || item.family) return null;
+  const [who] = item.who.candidates;
+  const at = existingAt(who.id, item.date, item.startsAt, ctx);
+  const [hit] = at?.live ? sameCourseHere(at, item.course).filter(({ slot }) => !ivDiffers(item.course, slot)) : [];
+  return hit ? { name: who.name, startsAt: hit.slot.startsAt, what: slotName(hit.slot, ctx.master ?? {}, 'short') } : null;
 }
 
 /**
@@ -1442,7 +1479,8 @@ export function readAbovee(transcripts, ctx) {
   // 家人那一列找不到有「誰來的」的那一段時，再看誰來的空著的舊段（8/27 那種）—— 要等每一列都認完，才知道哪幾段是別列的
   // 一段點滴只給一列換品項；同一個時間的第二門課要看別列認走了哪幾段（都是整張看過才知道的，排在合併扣課之前）
   const known = splitIvRows(withOldFamilySlots(first, ctx), ctx);
-  const items = known.map((i) => (i.kind === 'mismatch' && i.reason === 'course' ? resolveItem(i, i.customerId, ctx, null, { others: known }) : i));
+  const items = known.map((i) => ((i.kind === 'mismatch' && i.reason === 'course') || (i.kind === 'new' && i.cancelled && !i.course)
+    ? resolveItem(i, i.customerId, ctx, null, { others: known }) : i));
 
   // 照片上有沒有「合併扣課」那一欄（拍兩張時，有一張有就算）
   const hasColumn = (transcripts ?? []).some((t) => (t?.columns ?? []).some((c) => ABOVEE_KEYS[clean(c)] === 'merged'));
@@ -1633,7 +1671,7 @@ const asRecorded = (item, existing, extra = {}) => ({
   movedFrom: null, appCancelledHere: false, appCancelledSame: false, partialHistory: false, noExam: false, oldFamily: false,
   closeBlock: null, statusChange: null, adoptStatus: false, halfTexts: null, move: null, adoptMove: false, moveWarnings: null,
   chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null, freedBy: null, reason: null, appStatus: null,
-  ownSlot: null, payerMaybe: null, familyBeside: null,
+  ownSlot: null, payerMaybe: null, familyBeside: null, stillThere: null,
   kind: 'recorded', checked: false, existing, ...extra,
 });
 
@@ -2030,7 +2068,7 @@ function chargeChangeOf(item, visit, hit, ctx) {
   }
   if (!change) return null;
   const locked = lockedAt(visit, hit.index);
-  const sure = change.to === 'iv' ? !change.stuck && !item.course.near : change.to === 'trial' || Boolean(change.entitlementId);
+  const sure = change.to === 'iv' ? !change.stuck && (!item.course.near || item.course.near.how === 'tail') : change.to === 'trial' || Boolean(change.entitlementId);
   return { change, locked, adoptable: !locked && sure };
 }
 
@@ -2887,11 +2925,13 @@ export const needsAttention = (item) => item?.kind === 'mismatch'
   // 照片上是回訪、這位走不了一般那一條（ADR-0169）：沒先按、沒先勾，要她決定是不是「健檢不是我排的」
   || (!item?.cancelled && item?.kind === 'new'
     && Boolean(item?.mergeOrphan || item?.movedFrom || item?.appCancelledSame || item?.noExam || item?.notMineHint || item?.bothSeconds
-      || item?.ivBeside || item?.freedBy || item?.payerMaybe || item?.familyBeside))
+      || item?.ivBeside || item?.freedBy || item?.payerMaybe || item?.familyBeside || looseCourse(item?.course)))
   // 照片上的預約狀態不合理或拿不準（03）：還沒到就寫完成／失約、日子過了還沒結案、讀不出來、兩張不一樣、
   // 合併扣課兩列不一樣、二返簽不成已完成 —— 這幾種都沒先勾好，要她決定（`photoRowSays()` 講為什麼）
   || (!item?.cancelled && item?.kind === 'new' && photoRowSays(item).length > 0)
   || (!item?.cancelled && item?.kind === 'unknown' && item?.who?.how !== 'none')
+  // 已取消、認不得人的照舊不用看 —— 除了病歷號對得上剛好一位、他那一段在 app 上還活著的（P8，ADR-0186）
+  || (item?.kind === 'unknown' && Boolean(item?.stillThere))
   // 名字對上、app 那一位沒有病歷號（ADR-0160）：沒先勾，要她看是不是同一個人
   || (!item?.cancelled && item?.kind !== 'unknown' && unverified(item))
   // 家人用別人的額度、被扣的那一位認不得（family-merge-round 03）：沒先勾，要她選扣誰的。她「換一位」選了人就不排了
