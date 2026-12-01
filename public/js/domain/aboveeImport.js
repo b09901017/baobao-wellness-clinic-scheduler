@@ -332,7 +332,7 @@ function attendeeFor(item, customerId) {
 /** 照片自己指到的那一位：家人那一列是被扣的那一位（認不得就沒有），其餘是認人那一次認出的那一位。 */
 const photoPickOf = (item) => (item?.family ? item.family.payerId ?? null : item?.who?.customer?.id ?? null);
 
-/** 她改寫「誰來的」常用的稱呼 ↔ Abovee 的「關係」那一欄（編輯器的提示就寫「例：先生」）。整格剛好是這個稱呼才算。 */
+/** 她改寫「誰來的」常用的稱呼 ↔ Abovee 的「關係」那一欄（編輯器的提示就寫「例：先生」）。整格剛好是這個稱呼才算，其餘當看不出來。 */
 const KIN = [
   { relation: /夫|妻|配偶/, words: ['先生', '太太', '老公'] },
   { relation: /[父母]|[子女]|親子/, words: ['兒子', '女兒'] },
@@ -2053,12 +2053,14 @@ function withOldFamilySlots(items, ctx) {
   const lookAgain = (i) => Boolean(i.attendee) && (i.kind === 'new' || Boolean(i.comerUnsure));
   if (!items.some(lookAgain)) return items;
   const taken = takenSlots(items, null);
-  return items.map((item) => {
-    if (!lookAgain(item)) return item;
+  const look = (item) => {
     const again = resolveItem(item, item.customerId, ctx, null, { taken, others: items });
     if (Number.isInteger(again.existing?.slotIndex)) taken.add(`${again.existing.visitId}:${again.existing.slotIndex}`);
     return again;
-  });
+  };
+  // 沒取消的先認舊段（同 `claimTimeless()`）：先生已取消、兒子還在，空著的那一段是兒子的
+  const open = items.map((item) => (lookAgain(item) && !item.cancelled ? look(item) : item));
+  return open.map((item) => (lookAgain(item) && item.cancelled ? look(item) : item));
 }
 
 /**

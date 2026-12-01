@@ -131,3 +131,12 @@ describe('不可以改壞的', () => {
     assert.deepEqual(gone(edges([row('客戶P', 'ilib', '11:00')]), c), ['c-p:1']);
   });
 });
+
+test('舊段（誰來的空著）只有一段、先生那一列已取消、兒子那一列還在：兒子認它，不取消、不多記', () => {
+  const c = ctx({ p: [slot('p', 'ilib', '11:00')] });
+  for (const rows of [[his({ status: '已取消' }), son()], [son(), his({ status: '已取消' })]]) {
+    const items = read(edges(rows), c);
+    assert.deepEqual(items.filter((i) => i.attendee).map((i) => [i.row.name, i.kind]).sort(), [['李大同', 'recorded'], ['王小明', 'new']].sort());
+    assert.equal(usedAfter(items, c)['p-ilib'], 1);
+  }
+});
