@@ -546,6 +546,18 @@ function takenSlots(items, exceptKey) {
 const sameCourseHere = (at, course) => (at?.slots ?? []).filter(({ slot }) => Boolean(course) && slot.courseId === course.courseId
   && (!course.equipmentId || !slot.equipmentId || slot.equipmentId === course.equipmentId));
 
+/** 照片上這一列的點滴品項跟那一段不一樣（abovee-mail-replay/01）。有一邊沒寫品項就不算 —— 那是看不出來，不是不一樣。 */
+const ivDiffers = (course, slot) => Boolean(course?.ivProductId && slot?.ivProductId) && course.ivProductId !== slot.ivProductId;
+
+/**
+ * 同一個時間同一門課那幾段裡，品項跟照片一樣（或有一邊沒寫）的；一段都沒有才回全部（那就是品項換了，`chargeChangeOf()`）。
+ * **是過濾、不是排序**：同一個時間 app 上有兩種點滴時，`crossCheck()` 會先找狀態一樣的那一段 —— 只排序的話照片上的護肝會認到已完成的腸道。
+ */
+function sameIvFirst(slots, course) {
+  const exact = (slots ?? []).filter(({ slot }) => !ivDiffers(course, slot));
+  return exact.length ? exact : (slots ?? []);
+}
+
 /**
  * 勾著的新的那一列，app 上那一天那個時間**已經有一段活著的同一門課**了（10/16 審查）。
  * 打開確認層時沒有（不然 `resolveItem()` 就認成「已經記了」）—— 有，就是那之後在別的地方記了，
@@ -555,7 +567,8 @@ function alreadyInApp(item, ctx) {
   // 照片上已取消的那一列不算：取消之後同一格重約的那一種（`rebookedHere()`）app 上活著的那一段是另一列的
   if (item.kind !== 'new' || item.cancelled || !item.customerId || !item.date || !item.startsAt) return false;
   const at = existingAt(item.customerId, item.date, item.startsAt, ctx, { attendee: item.attendee ?? null });
-  return Boolean(at?.live) && sameCourseHere(at, item.course).length > 0;
+  // 品項不一樣的不是同一段（同一個時間兩種點滴）
+  return Boolean(at?.live) && sameCourseHere(at, item.course).some(({ slot }) => !ivDiffers(item.course, slot));
 }
 export const ALREADY_IN_APP = 'app 上已經有這一段了（剛在別的地方記了）—— 不用再記，把勾拿掉';
 
@@ -775,6 +788,8 @@ function crossCheck(item, found, sameCourse, today) {
   const hit = sameCourse.find((x) => x.status === said) ?? sameCourse[0];
   const app = hit.status;
   const remind = (reason) => ({ kind: 'mismatch', reason, appStatus: app, hit });
+  // 品項不一樣（abovee-mail-replay/01）：照片上取消的是另一種點滴 —— 不可以拿它去取消 app 上這一段
+  if (said === 'cancelled' && !item.statusConflict && ivDiffers(item.course, hit.slot)) return remind('ivCancelled');
   if (item.statusConflict) return remind('photosDiffer');
   if (!said) return { kind: 'recorded', hit };
   const change = (to) => ({ kind: 'recorded', statusChange: { from: app, to }, hit });
@@ -816,6 +831,10 @@ export function newRowSay(item) {
   if (item.noExam) return '還沒有接得上的健檢 —— 先去約健檢；要先記的話勾起來，約好健檢之後去日曆接。';
   // ADR-0169：照片上是回訪、這位走不了一般那一條 —— 沒替她按、沒替她勾（`notMineHintFor()`）
   if (item.notMineHint) return notMineSay(item.notMineHint);
+  // 同一個時間照片上兩種點滴、app 上一段都不一樣：拿不準是哪一種換的（abovee-mail-replay/01，`splitIvRows()`）
+  if (item.ivBeside) {
+    return `app 上 ${item.ivBeside.startsAt} 有一段 ${item.ivBeside.name}，照片上這個時間不只一種點滴 —— 是換品項的話去日曆改；確定是另一段再勾。`;
+  }
   // 轉成我的客戶之後（ADR-0172）：一次性那一次還欠一場二返、身上也有真的二返額度 —— 照片分不出是哪一場，不替她選
   if (item.bothSeconds) return '這位還欠一場一次性那一次的二返，身上也有二返額度 —— 選這一場是哪一個再勾。';
   if (!item.appCancelledHere) return '';
@@ -956,6 +975,9 @@ export function mismatchSay(item) {
         + `app 上是「${app}」—— 沒有改，照 Abovee 現在的樣子再拍一次或去日曆改。`;
     case 'closeBlocked': return `${item.closeBlock ? closeBlockSay(item.closeBlock) : '接的那一次健檢還沒做完'}；${photo}，app 這一段先不改。`;
     case 'halvesDiffer': return `合併扣課兩列的預約狀態不一樣（${halvesTexts(item)}），app 上是「${app}」—— 沒有改，去日曆看那一段。`;
+    case 'ivCancelled': return `${photo}，可是照片上是「${clean(item.row?.course)}」、app 上這個時間是另一種點滴 —— 沒有改，是它的話去日曆取消。`;
+    case 'timelessIv':
+      return 'app 上這一天的這一段沒有時間（匯入的舊資料），點滴品項跟 Abovee 不一樣 —— 沒有自動改，去日曆改。';
     case 'timeless':
       return `app 上這一天的這一段沒有時間（匯入的舊資料），${photo}、app 上是「${app}」—— 沒有自動改，去日曆改。`;
     default: return 'app 裡已經有一段，但做的不一樣。';
@@ -987,7 +1009,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
     reason: null, appStatus: null, appCancelledHere: false, appCancelledSame: false, partialHistory: false,
     statusChange: null, adoptStatus: false, halfTexts: null,
     // 扣法跟 app 那一段不一樣（ADR-0154）也是那一位的那一段：換了人重算
-    chargeChange: null, adoptCharge: false, chargeLocked: false,
+    chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null,
     // 照片為準改期（05）也是整張一起看的（`flagMoved()`）—— 換了人就不是那一位的段了
     move: null, adoptMove: false, moveWarnings: null,
     // 「看起來跟另一列是同一段」是整張一起看的（`flagRepeats()`）；換了人由 `markRepeat()` 再看一次
@@ -1015,15 +1037,22 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
   // 她「換一位」時從 `items` 算；兩個都沒有就不放寬
   const claimed = next.attendee ? taken ?? (items ? takenSlots(items, item.key) : null) : null;
   const spare = claimed ? (visitId, index) => !claimed.has(`${visitId}:${index}`) : null;
-  const at = next.date && next.startsAt
+  // 整張看過、app 那一格的段是照片上別列的（`splitIvRows()`）：不跟 app 上那一格比、當成新的。
+  // 記著的是「替哪一位看的」（同 `rebookedFor`）—— 換成別位就不算，換回來照算
+  const aside = item.aside?.customerId && item.aside.customerId === next.customerId ? item.aside : null;
+  next.ivBeside = aside?.ivBeside ?? null;
+  const at = next.date && next.startsAt && !aside
     ? existingAt(next.customerId, next.date, next.startsAt, ctx, { attendee: next.attendee, spare }) : null;
   if (at) {
-    const same = sameCourseHere(at, next.course);
+    const same = sameIvFirst(sameCourseHere(at, next.course), next.course);
     // 10：取消之後在同一格重約 —— 照片上這一格另有一列還掛著（`rebookedHere()`），app 上活著的那一段是那一列的。
     // 取消的這一列**不拿去比**（不然 04 會把重約的那一段取消掉）：照新的、已取消的走（不打勾、不進要你看）。
     // 記著的是「替哪一位看的」—— 她把這一列換成別人就不算了
     const rebooked = next.photoStatus === 'cancelled' && at.live && same.length > 0
-      && Boolean(item.rebookedFor) && item.rebookedFor === next.customerId;
+      && Boolean(item.rebookedFor) && item.rebookedFor === next.customerId
+      // 重約的是**別的品項**、而那個品項在 app 上本來就另有一段：取消的這一列講的是自己這一段，照樣拿去比（取消、還一次）
+      && !(item.rebookedIvs?.length && !same.some(({ slot }) => ivDiffers(next.course, slot))
+        && item.rebookedIvs.every((iv) => at.slots.some(({ slot }) => slot.ivProductId === iv)));
     // 預約狀態照照片（04，`crossCheck()` 的表）：要改的那一列是「已經記了」＋`statusChange`、只提醒的是對不上
     const verdict = rebooked ? null : crossCheck(next, at, same, ctx.today);
     if (verdict) {
@@ -1042,7 +1071,8 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
       }
       // 11：app 上那一段（還活著、同一門課）的治療師或診間跟 Abovee 不一樣 → 講出來。狀態只提醒的那幾種也比
       //（那一段照樣在，她可能只想換診間）；**照片上已經取消的那一段不比**（spec 07：被取消的那一段不再列治療師／診間）
-      if (!hit || said.statusChange?.to === 'cancelled') return out;
+      // 品項不一樣的已取消那一列（`ivCancelled`）講的不是這一段，也不比
+      if (!hit || said.statusChange?.to === 'cancelled' || said.reason === 'ivCancelled') return out;
       // 扣法不一樣（ADR-0154：照片是體驗、app 那一段扣著額度，或反過來）→ 要改的一行，預設勾；已完成的鎖著只提醒。
       // 以前 EECP20 是另一門課、配不上；合成一門之後不比的話，那一段照舊扣額度、安安靜靜地「已經記了」
       const charged = chargeChangeOf(next, at.visit, hit, ctx);
@@ -1050,11 +1080,11 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
         Object.assign(out, {
           chargeChange: charged.change, chargeLocked: charged.locked,
           adoptCharge: recognized && charged.adoptable && !historyPartial(ctx, next.customerId),
-          // 寫之前比的那一格：那一段她看到的時候扣著哪一筆（`applyPhotoCharge()`）
-          existing: { ...out.existing, entitlementId: hit.slot.entitlementId ?? null },
+          // 寫之前比的那兩格：那一段她看到的時候扣著哪一筆、哪一種品項（`applyPhotoCharge()`）
+          existing: { ...out.existing, entitlementId: hit.slot.entitlementId ?? null, ivProductId: hit.slot.ivProductId ?? null },
         });
       }
-      const diffs = aboveeDiffs(next, at.visit, same, ctx);
+      const diffs = aboveeDiffs(next, at.visit, [hit], ctx);
       // 07：治療師／診間預設照 Abovee 改（推翻 ADR-0123 的「她按了才改」）—— 已完成的鎖著，不勾
       return diffs.diffs ? { ...out, ...diffs, adopt: recognized && !diffs.locked, existing: { ...out.existing, ...diffs.existing } } : out;
     }
@@ -1112,7 +1142,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
   // 09：這一位的全部來訪讀不到 → 上面的預選是拿不完整的那一份算的，不替她勾（`partialSay()` 講出來）
   const partialHistory = historyPartial(ctx, next.customerId);
   const checked = recognized && !next.cancelled && photoWantsChecked(next, ctx.today)
-    && !next.appCancelledHere && !partialHistory && !notMineHint && !bothSeconds;
+    && !next.appCancelledHere && !partialHistory && !notMineHint && !bothSeconds && !next.ivBeside;
   return { ...next, kind: 'new', checked, partialHistory };
 }
 
@@ -1295,13 +1325,16 @@ export function readAbovee(transcripts, ctx) {
     return base;
   });
   // 取消之後在同一格重約要整張一起看才知道（10）—— 先認完每一列是誰、做什麼，才分種類
-  const first = bases.map((base) => resolveItem(
-    { ...base, rebookedFor: rebookedHere(base, bases) ? ownerOf(base) : null },
-    ownerOf(base),
-    ctx,
-  ));
+  const first = bases.map((base) => {
+    const rebooked = rebookedHere(base, bases);
+    return resolveItem(
+      { ...base, rebookedFor: rebooked ? ownerOf(base) : null, rebookedIvs: rebooked?.ivs ?? null },
+      ownerOf(base),
+      ctx,
+    );
+  });
   // 家人那一列找不到有「誰來的」的那一段時，再看誰來的空著的舊段（8/27 那種）—— 要等每一列都認完，才知道哪幾段是別列的
-  const items = withOldFamilySlots(first, ctx);
+  const items = splitIvRows(withOldFamilySlots(first, ctx), ctx);
 
   // 照片上有沒有「合併扣課」那一欄（拍兩張時，有一張有就算）
   const hasColumn = (transcripts ?? []).some((t) => (t?.columns ?? []).some((c) => ABOVEE_KEYS[clean(c)] === 'merged'));
@@ -1484,7 +1517,7 @@ const asRecorded = (item, existing, extra = {}) => ({
   mergeOrphan: false, mergeGuess: null, mergeSplit: false, halfGuess: false,
   movedFrom: null, appCancelledHere: false, appCancelledSame: false, partialHistory: false, noExam: false, oldFamily: false,
   closeBlock: null, statusChange: null, adoptStatus: false, halfTexts: null, move: null, adoptMove: false, moveWarnings: null,
-  chargeChange: null, adoptCharge: false, chargeLocked: false,
+  chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null,
   kind: 'recorded', checked: false, existing, ...extra,
 });
 
@@ -1581,16 +1614,23 @@ function claimTimeless(items, ctx) {
   const taken = new Set();
   const claim = (item, { openOnly = false } = {}) => {
     if (!item.customerId || !item.date || !item.course) return null;
-    for (const visit of ctx.visitsBy?.[item.customerId] ?? []) {
-      if (!visit || visit.deletedAt || visit.date !== item.date || !isActive(visit)) continue;
+    const days = (ctx.visitsBy?.[item.customerId] ?? [])
+      .filter((visit) => visit && !visit.deletedAt && visit.date === item.date && isActive(visit));
+    // 品項跟照片一樣（或有一邊沒寫）的先認，都沒有才認品項不一樣的那一段 —— 認了要講（`timelessIv`，abovee-mail-replay/01）
+    for (const differs of [false, true]) for (const visit of days) {
       // 本人那一列只認誰來的空著的；家人那一列兩種都認（匯入的舊段本來就沒有誰來的，family-merge-round 03）
       const index = (visit.slots ?? []).findIndex((s, i) => isLiveSlot(s) && !s.startsAt && !taken.has(`${visit.id}:${i}`)
         && (Boolean(item.attendee) || !attendeeOf(s))
         && (!openOnly || isOpenStatus(slotStatus(visit, s)))
+        && ivDiffers(item.course, s) === differs
         && sameCourse({ courseId: s.courseId, equipmentId: s.equipmentId, nth: nthOf(s) }, item.course));
       if (index < 0) continue;
       taken.add(`${visit.id}:${index}`);
       const hit = { slot: visit.slots[index], index, status: slotStatus(visit, visit.slots[index]) };
+      if (differs) {
+        return asRecorded(item, { visitId: visit.id, date: visit.date },
+          { kind: 'mismatch', reason: 'timelessIv', appStatus: hit.status, timeless: true });
+      }
       const verdict = crossCheck(item, { live: true, slots: [hit] }, [hit], ctx.today);
       const said = verdict.statusChange
         ? { kind: 'mismatch', reason: 'timeless', appStatus: hit.status }
@@ -1616,6 +1656,11 @@ export function recordedSay(item) {
 /** 扣法跟 Abovee 不一樣的那一句（ADR-0154）。改得了的照 Abovee 改；已完成的鎖著，講去哪裡改。 */
 function chargeSay(item) {
   const c = item.chargeChange;
+  if (c.to === 'iv') {
+    if (item.chargeLocked) return `點滴品項跟 Abovee 不一樣（app 是「${c.ivWas}」、Abovee 是「${c.ivName}」）—— 已完成的鎖著，要改去日曆點這一段（先解鎖）。`;
+    if (c.stuck) return `點滴品項跟 Abovee 不一樣（app 是「${c.ivWas}」、Abovee 是「${c.ivName}」）—— 身上挑不出「${c.ivName}」要扣哪一筆，要改去日曆點這一段選。`;
+    return `點滴品項跟 Abovee 不一樣 —— 照 Abovee 從「${c.ivWas}」改成「${c.ivName}」。`;
+  }
   const what = c.to === 'trial' ? '體驗、不扣次數' : '扣額度';
   if (item.chargeLocked) return `扣法跟 Abovee 不一樣（Abovee 上是${c.to === 'trial' ? '體驗' : '正式課'}）—— 已完成的鎖著，要改去日曆點這一段（先解鎖）。`;
   if (c.to === 'counted' && !c.entitlementId) return 'Abovee 上是正式課、app 記成體驗 —— 身上挑不出要扣哪一筆，要扣去日曆點這一段選。';
@@ -1659,13 +1704,20 @@ const sameCourse = (a, b) => Boolean(a && b) && a.courseId === b.courseId
  * 這一列是取消的，而照片上**同一位、同一天、同一個開始時間、同一門課另有一列沒取消** ＝ 取消之後在同一格重約。
  * 353 筆裡真的有。兩列都留；`resolveItem()` 看到就不拿取消的那一列去跟 app 上活著的那一段比。
  * 重約的是別的課不算（那是兩件事：一段取消了、同一格另外排了別的）。
+ * 重約成**別的點滴品項**也算（同一門課）—— 重約那一列自己會去換品項（`chargeChangeOf()`），取消的這一列再拿去比就是兩列改同一段。
+ *
+ * @returns {{ivs: string[]|null}|null}
  */
 function rebookedHere(base, bases) {
   const who = ownerOf(base);
   if (!base.cancelled || !who || !base.date || !base.startsAt) return false;
   // 家人那一列與本人那一列不是同一段（family-merge-round 03）
-  return bases.some((o) => o !== base && !o.cancelled && ownerOf(o) === who && Boolean(o.family) === Boolean(base.family)
+  const hits = bases.filter((o) => o !== base && !o.cancelled && ownerOf(o) === who && Boolean(o.family) === Boolean(base.family)
     && o.date === base.date && o.startsAt === base.startsAt && sameCourse(o.course, base.course));
+  if (!hits.length) return null;
+  // 重約的每一列都是別的品項 → 記著是哪幾種（`resolveItem()` 看 app 上是不是本來就各有一段）；有一列品項一樣或沒寫 → 不記
+  const ivs = hits.map((o) => o.course?.ivProductId ?? null);
+  return { ivs: base.course?.ivProductId && ivs.every((iv) => iv && iv !== base.course.ivProductId) ? ivs : null };
 }
 
 /** 讀照片那一下這一列記在誰身上：家人那一列是被扣的那一位（認不得就照名字認的那一位，不先勾 —— `pickedByHand()`），其餘照名字＋病歷號。 */
@@ -1684,6 +1736,33 @@ function withOldFamilySlots(items, ctx) {
     if (!again.oldFamily) return item;
     if (Number.isInteger(again.existing?.slotIndex)) taken.add(`${again.existing.visitId}:${again.existing.slotIndex}`);
     return again;
+  });
+}
+
+/**
+ * 一段 app 上的點滴**只給一列換品項**（abovee-mail-replay/01）：照片同一個時間兩列點滴、app 上只有一段時，
+ * 品項一樣的那一列認它，另一列是**新的一段** —— 單列判不出來（`resolveItem()` 只看自己），照判就是把腸道那一段改成護肝、少一段。
+ * 兩列的品項都跟那一段不一樣 → 拿不準是哪一種換的：兩列都當新的、不先勾、講一句（`ivBeside`）。
+ */
+function splitIvRows(items, ctx) {
+  const slotKey = (i) => (Number.isInteger(i.existing?.slotIndex) ? `${i.existing.visitId}:${i.existing.slotIndex}` : null);
+  const owners = new Map();
+  for (const i of items) {
+    const key = slotKey(i);
+    if (key && (i.kind === 'recorded' || i.kind === 'mismatch')) owners.set(key, [...(owners.get(key) ?? []), i]);
+  }
+  return items.map((item) => {
+    if (!item.chargeChange?.ivProductId) return item;
+    const others = (owners.get(slotKey(item)) ?? []).filter((o) => o !== item);
+    if (!others.length) return item;
+    const sure = others.some((o) => !o.chargeChange?.ivProductId);
+    const visit = (ctx.visitsBy?.[item.customerId] ?? []).find((v) => v?.id === item.existing.visitId);
+    const slot = visit?.slots?.[item.existing.slotIndex];
+    const aside = {
+      customerId: item.customerId,
+      ivBeside: sure || !slot ? null : { startsAt: slot.startsAt, name: slotName(slot, ctx.master ?? {}, 'short') },
+    };
+    return resolveItem({ ...item, aside }, item.customerId, ctx);
   });
 }
 
@@ -1805,10 +1884,16 @@ function aboveeDiffs(item, visit, same, ctx) {
  *   （`entitlementChoices()`＋`obviousEntitlement()`，只看還有剩的）；挑不出來 → `entitlementId: null`、不先勾（`chargeSay()` 講為什麼）
  * - 已完成的鎖著（`lockedAt()`）：照樣講出來，不給勾（「要你看」）
  * - n返 不比（它借二返那門課，不會是體驗）；別的課沒拍到預約來源看不出是不是體驗 —— 照舊不比
+ * - **點滴品項不一樣**（abovee-mail-replay/01：同一門課、同一個時間，以前整列「已經記了」，簽單扣的是原本那一包）→ `to: 'iv'`，
+ *   帶著 `ivProductId`（換成哪一種）與換完扣哪一筆：現在這一筆沒寫品項、或本來就是照片上那一種 → 額度照舊；
+ *   寫著別的品項 → 照新的那一列挑額度那一套，挑不出來 `stuck`（不先勾、去日曆選）；沒扣額度的（送的／體驗）只換品項。
+ *   扣法也不一樣的同一列只有一件（`trial`／`counted`），品項跟著換。有一邊沒寫品項不比（空著補上不在這裡）。
+ *   差一個字才認得的品項（`course.near`）不先勾 —— 會換扣哪一包
  *
  * `minutes`：照片上的分鐘（沒寫是 null —— 改成體驗時照「體驗的時候排幾分」）。
  *
- * @returns {{change: {to: 'trial'|'counted', entitlementId: string|null, minutes: number|null}, locked: boolean, adoptable: boolean}|null}
+ * @returns {{change: {to: 'trial'|'counted'|'iv', entitlementId: string|null, minutes: number|null,
+ *   ivProductId?: string, ivName?: string, ivWas?: string, stuck?: boolean}, locked: boolean, adoptable: boolean}|null}
  */
 function chargeChangeOf(item, visit, hit, ctx) {
   const courses = ctx.master?.courses ?? [];
@@ -1822,14 +1907,32 @@ function chargeChangeOf(item, visit, hit, ctx) {
     const left = entitlementChoices(item.customerId, item.course, ctx).filter((c) => c.remaining > 0);
     change = { to: 'counted', entitlementId: obviousEntitlement(left, item.course)?.id ?? null, minutes };
   }
+  if (ivDiffers(item.course, slot) && slot.courseId === item.course.courseId) {
+    const nameOfIv = (id) => (ctx.master?.ivProducts ?? []).find((p) => p.id === id)?.name ?? '（已刪除）';
+    const iv = { ivProductId: item.course.ivProductId, ivName: nameOfIv(item.course.ivProductId), ivWas: nameOfIv(slot.ivProductId) };
+    change = { ...(change ?? { to: 'iv', minutes, ...ivEntitlement(item, slot, ctx) }), ...iv };
+  }
   if (!change) return null;
   const locked = lockedAt(visit, hit.index);
-  return { change, locked, adoptable: !locked && (change.to === 'trial' || Boolean(change.entitlementId)) };
+  const sure = change.to === 'iv' ? !change.stuck && !item.course.near : change.to === 'trial' || Boolean(change.entitlementId);
+  return { change, locked, adoptable: !locked && sure };
+}
+
+/** 換成照片上那一種點滴之後扣哪一筆（`chargeChangeOf()`）。 */
+function ivEntitlement(item, slot, ctx) {
+  if (!slot.entitlementId) return { entitlementId: null };
+  const iv = item.course.ivProductId;
+  const now = liveEnts(ctx, item.customerId).find((e) => e.id === slot.entitlementId);
+  if (now && (!now.ivProductId || now.ivProductId === iv)) return { entitlementId: now.id };
+  const left = entitlementChoices(item.customerId, item.course, ctx)
+    .filter((c) => c.remaining > 0 && (!c.entitlement.ivProductId || c.entitlement.ivProductId === iv));
+  const ent = obviousEntitlement(left, item.course);
+  return ent ? { entitlementId: ent.id } : { entitlementId: null, stuck: true };
 }
 
 /**
  * 照片要改的扣法（ADR-0154）套到**剛讀回來的那一份**上。照 `adoptAbovee()` 的形狀：只動那一段的
- * `entitlementId`、`giftKind`、`minutes`、`endsAt`（與擇一池換成體驗之後還要不要記器材）—— 狀態、開始時間、診間、記一句一格都不碰，
+ * `entitlementId`、`giftKind`、`minutes`、`endsAt`、換品項時的 `ivProductId`（與擇一池換成體驗之後還要不要記器材）—— 狀態、開始時間、診間、記一句一格都不碰，
  * 不取消、不重排（開始時間與課程都沒變，不是 ADR-0108 的改期；來訪編輯器把扣額度改成體驗也是原地改，她 10/18 選的）。
  *
  * 找那一段照 `existing.slotIndex`，再核對開始時間、課程、**扣著哪一筆**跟她看到的一樣（`stale`）、沒鎖著（`refused`）。
@@ -1848,21 +1951,40 @@ export function applyPhotoCharge(visit, items = [], ctx = {}) {
     const at = want.slotIndex;
     const slot = slots[at];
     const same = visit.date === want.date && Boolean(slot) && isLiveSlot(slot) && (slot.startsAt ?? null) === (want.startsAt ?? null)
-      && slot.courseId === want.courseId && (slot.entitlementId ?? null) === (want.entitlementId ?? null);
+      && slot.courseId === want.courseId && (slot.entitlementId ?? null) === (want.entitlementId ?? null)
+      && (!item.chargeChange.ivProductId || (slot.ivProductId ?? null) === (want.ivProductId ?? null));
     if (!same) { missed.push({ ...item, missedWhy: 'stale' }); continue; }
     const change = item.chargeChange;
-    const entitlement = change.to === 'counted'
+    // 換品項時沒扣額度的照舊不扣；扣著的要找得到換過去那一筆
+    const wantsEnt = change.to === 'counted' || (change.to === 'iv' && Boolean(slot.entitlementId));
+    const entitlement = wantsEnt
       ? (liveEnts(ctx, item.customerId).find((e) => e.id === change.entitlementId) ?? null) : null;
-    if (lockedAt({ ...visit, slots }, at) || (change.to === 'counted' && !entitlement)) {
+    if (lockedAt({ ...visit, slots }, at) || (wantsEnt && !entitlement)) {
       missed.push({ ...item, missedWhy: 'refused' });
       continue;
     }
     const course = courses.find((c) => c.id === slot.courseId) ?? null;
-    const giftKind = change.to === 'trial' ? 'trial' : null;
-    const ivProduct = course?.requiresIvProduct ? (ivProducts.find((x) => x.id === slot.ivProductId) ?? null) : null;
+    const giftKind = change.to === 'trial' ? 'trial' : change.to === 'iv' ? (slot.giftKind ?? null) : null;
+    const ivProductId = change.ivProductId ?? slot.ivProductId;
+    const productOf = (id) => (course?.requiresIvProduct ? (ivProducts.find((x) => x.id === id) ?? null) : null);
+    const ivProduct = productOf(ivProductId);
     const timing = { entitlement, course, ivProduct, minutes: change.minutes, giftKind };
+    if (change.to === 'iv') {
+      // 只換品項（與它扣的那一筆）：時長跟著品項，換之前換之後算出來一樣長就照舊那一段（她可能自己調過）
+      const was = liveEnts(ctx, item.customerId).find((e) => e.id === slot.entitlementId) ?? null;
+      const stays = slotMinutes({ ...timing, minutes: slot.minutes })
+        === slotMinutes({ entitlement: was, course, ivProduct: productOf(slot.ivProductId), minutes: slot.minutes, giftKind });
+      slots[at] = {
+        ...slot,
+        ivProductId,
+        entitlementId: entitlement?.id ?? null,
+        endsAt: !stays && isValidTime(slot.startsAt) ? endOf(slot.startsAt, slotMinutes({ ...timing, minutes: slot.minutes })) : slot.endsAt,
+      };
+      continue;
+    }
     slots[at] = {
       ...slot,
+      ...(change.ivProductId ? { ivProductId } : {}),
       entitlementId: entitlement?.id ?? null,
       giftKind,
       equipmentId: picksEquipment(entitlement, course) ? (slot.equipmentId ?? null) : null,
@@ -1938,7 +2060,7 @@ export function changeLines(items, plan, ctx) {
     }
     // 次數那一個括號：拿計畫那一列的 `charge`（扣 +1、還 −1，`photoDayPlan()` 拿寫入那一份算的），不在這裡推；確認框同一支
     const row = rowOf(item.key, kind);
-    return row ? changeChargeSay(row.charge, { free: row.free }) : notNow(item, kind);
+    return row ? changeChargeSay(row.charge, { free: row.free, swaps: row.swap ? [row.swap] : [] }) : notNow(item, kind);
   };
 
   const lines = [];
@@ -1963,9 +2085,12 @@ export function changeLines(items, plan, ctx) {
       const what = c.to === 'trial'
         ? `改成體驗${c.minutes ? ` ${c.minutes} 分` : ''}，不扣`
         : `改成扣${label ? `「${label}」` : '額度'}${c.minutes ? `、${c.minutes} 分` : ''}`;
-      const noEnt = c.to === 'counted' && !c.entitlementId ? '身上挑不出要扣哪一筆額度，要扣去日曆點這一段選' : '';
+      const iv = c.ivProductId ? `品項 ${c.ivWas} → ${c.ivName}` : '';
+      const noEnt = c.to === 'counted' && !c.entitlementId ? '身上挑不出要扣哪一筆額度，要扣去日曆點這一段選'
+        : c.to === 'iv' && c.stuck ? `身上挑不出「${c.ivName}」要扣哪一筆額度，要改去日曆點這一段選`
+          : c.to === 'iv' && item.course?.near ? `課程那一格是照「${item.course.near.seen}」認的，確定再勾` : '';
       lines.push({ key: item.key, field: 'adoptCharge', on: Boolean(item.adoptCharge),
-        text: `${head}：${what}${tail(item, 'charge', item.adoptCharge, noEnt)}` });
+        text: `${head}：${c.to === 'iv' ? iv : [what, iv].filter(Boolean).join('，')}${tail(item, 'charge', item.adoptCharge, noEnt)}` });
     }
     if (item.move) {
       const to = item.move.status === INITIAL_STATUS ? '' : `、記成「${shortStatus(item.move.status)}」`;
@@ -2200,7 +2325,10 @@ function flagMoved(items, ctx, bounds) {
     // 再看剩下的：同一天上午、下午各一段 SIS 時兩列各對各的，不會互相搶
     // 家人那一列只跟家人那幾列、家人那幾段配（`sameWho()`／`sameAttendee()`，family-merge-round 03）：先生 11:00 那一列不是太太 10:00 那一段改了時間
     const seen = new Set(items.filter((o) => o.customerId === item.customerId && o.date === item.date && sameWho(o, item)).flatMap(timesOf));
-    const found = movedSlots(item, seen, ctx);
+    // 同一天兩種點滴都改時間：先跟品項一樣的那一段配（都不一樣才配品項換了的）
+    const all = movedSlots(item, seen, ctx);
+    const exact = all.filter((o) => !ivDiffers(item.course, o.slot));
+    const found = exact.length ? exact : all;
     if (found.length) olds.set(item.key, found);
   }
   const claims = new Map();
@@ -2228,7 +2356,8 @@ function flagMoved(items, ctx, bounds) {
     // 拿照片這一列跟 app 上**舊的那一段**比（同一個時間對到時是 `resolveItem()` 那一條比的，改期那一列不經過它）。
     // 預設勾跟著改期：改期沒先勾就不先勾 —— 只改舊時間那一段的扣法、不搬，對不上照片上任何一列
     const charged = chargeChangeOf(item, old.visit, { slot: old.slot, index: old.index }, ctx);
-    return asRecorded(item, charged ? { ...existing, entitlementId: old.slot.entitlementId ?? null } : existing, {
+    return asRecorded(item, charged
+      ? { ...existing, entitlementId: old.slot.entitlementId ?? null, ivProductId: old.slot.ivProductId ?? null } : existing, {
       movedFrom,
       move: { slot: movedSlotFields(item, old, ctx), status: photoSlotStatus(item, ctx.today) },
       adoptMove,
@@ -2587,7 +2716,8 @@ export const needsAttention = (item) => item?.kind === 'mismatch'
   // app 上取消過的同一段（ADR-0144）：以前是「對不上」，現在是新的一段 —— 照舊排在最前面要她看
   // 照片上是回訪、這位走不了一般那一條（ADR-0169）：沒先按、沒先勾，要她決定是不是「健檢不是我排的」
   || (!item?.cancelled && item?.kind === 'new'
-    && Boolean(item?.mergeOrphan || item?.movedFrom || item?.appCancelledSame || item?.noExam || item?.notMineHint || item?.bothSeconds))
+    && Boolean(item?.mergeOrphan || item?.movedFrom || item?.appCancelledSame || item?.noExam || item?.notMineHint || item?.bothSeconds
+      || item?.ivBeside))
   // 照片上的預約狀態不合理或拿不準（03）：還沒到就寫完成／失約、日子過了還沒結案、讀不出來、兩張不一樣、
   // 合併扣課兩列不一樣、二返簽不成已完成 —— 這幾種都沒先勾好，要她決定（`photoRowSays()` 講為什麼）
   || (!item?.cancelled && item?.kind === 'new' && photoRowSays(item).length > 0)
@@ -3466,7 +3596,13 @@ export function photoDayPlan(items, ctx, { at = new Date().toISOString() } = {})
       for (const kind of kinds) {
         const base = { key, customerId: w.customerId, date: w.date, kind };
         if (kind === 'adopt') rows.push({ ...base, charge: 0, fields: item.diffs.map((d) => d.field), filled: item.diffs.every((d) => !d.app) });
-        if (kind === 'charge') rows.push({ ...base, to: item.chargeChange.to, charge: charge(mid, old) - charge(w.before, old), free: false });
+        // 換一包（點滴品項）：加起來是 0，要講的是哪一包還、哪一包扣（`swap`）—— 看總和會寫成「次數不變」
+        if (kind === 'charge') {
+          const [from, to] = [w.before, mid].map((v) => v?.slots?.[old]?.entitlementId ?? null);
+          const labelOf = (id) => (ctx.entitlementsBy?.[w.customerId] ?? []).find((e) => e.id === id)?.label ?? '額度';
+          const swap = from && to && from !== to && charge(mid, old) && charge(w.before, old) ? { from: labelOf(from), to: labelOf(to) } : null;
+          rows.push({ ...base, to: item.chargeChange.to, charge: charge(mid, old) - charge(w.before, old), free: false, ...(swap ? { swap } : {}) });
+        }
         // `free`：那一段本來就沒扣任何一筆額度（送的／體驗、n返）—— 括號寫「本來就不扣次數」不寫「次數不變」
         const free = !w.before?.slots?.[old]?.entitlementId && !kinds.includes('charge');
         if (kind === 'status') {

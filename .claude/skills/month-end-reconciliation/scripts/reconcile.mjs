@@ -421,6 +421,11 @@ for (const item of items) {
     } else if (item.chargeChange?.to === 'counted') {
       push('fix', 'charge', base, `Abovee 是正式課（扣額度），app 那一段記成體驗／送的（沒扣）`, '確認那一次算不算：算的話 app 那一段改成扣額度');
     }
+    // 點滴品項不一樣（拍 Abovee 的 `chargeChange.to === 'iv'`，abovee-mail-replay/01）：扣的是不同的一包
+    else if (item.chargeChange?.to === 'iv') {
+      const { ivName, ivWas } = item.chargeChange;
+      push('fix', 'charge', base, `點滴品項不一樣：Abovee 是「${ivName}」、app 是「${ivWas}」`, '確認那天打的是哪一種；照 Abovee 的話 app 那一段換品項（扣的那一包跟著換）');
+    }
     if (item.diffs) {
       push('note', 'diffs', base, '治療師或診間跟 Abovee 不一樣', '不影響次數；要改去日曆');
     }
@@ -694,6 +699,8 @@ function aboveeBucket(item) {
   const courseId = hit?.slot?.courseId ?? item.course?.courseId ?? '?';
   if (ch?.to === 'trial') return `gift:${courseId}:trial`;
   if (ch?.to === 'counted') return ch.entitlementId ? `e:${ch.entitlementId}` : `course:${courseId}`;
+  // 點滴品項不一樣：Abovee 扣的是換過去的那一包（挑不出來就照課程）；本來就沒扣額度的照 app 那一段
+  if (ch?.to === 'iv' && (ch.entitlementId || ch.stuck)) return ch.entitlementId ? `e:${ch.entitlementId}` : `course:${courseId}`;
   return hit ? bucketOfSlot(hit.slot) : bucketOfItem(item);
 }
 

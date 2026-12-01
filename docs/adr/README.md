@@ -254,3 +254,4 @@
 | [0183](./0183-family-member-uses-a-customers-entitlement.md) | 家人用這位客戶的額度：那一段記在被扣的那一位身上，多寫「誰來的」（`slot.attendee`）；誰來的不一樣不算時間重疊，撞期照講 | 2026-11-09 | 現行 |
 | [0184](./0184-abovee-family-row-charges-the-payer-by-number.md) | 拍 Abovee 的家人那一列：照「實際扣課病歷號」認被扣的那一位（候選剛好一位，ADR-0103 的例外）、記在她身上、自動填誰來的；比對「已經記了」要誰來的一樣 | 2026-11-09 | 現行 |
 | [0185](./0185-abovee-merge-follows-entitlement-minutes.md) | 拍 Abovee 的合併扣課照額度的分鐘（＝兩列加起來就合成一段、勾了卻是單列的分鐘就拆兩段），跟勾不一樣講一句（沒有那一欄照分鐘合的也講）；一列幾分鐘取課程字與起訖較小的 | 2026-11-09 | 現行 |
+| [0186](./0186-abovee-rows-claim-the-same-course-product-and-person.md) | 拍 Abovee 跟 app 那一格比的是同一門課、同一個品項、同一個人的段；拿不準的不先勾 | 2026-12-01 | 現行 |

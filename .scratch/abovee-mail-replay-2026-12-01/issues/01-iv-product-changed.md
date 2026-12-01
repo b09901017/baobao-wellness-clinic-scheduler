@@ -1,6 +1,6 @@
 # 01 點滴品項換了，照 Abovee 改（P2）
 
-Status: todo
+Status: done
 Blocked by: 無
 動工前先讀：`.claude/rules/abovee.md`、ADR-0149、ADR-0154、`tests/abovee-move-and-charge.test.js`、`tests/eecp-one-course.test.js`
 
@@ -42,3 +42,10 @@ Blocked by: 無
 - 同一列扣法也變（改成體驗）→ 扣法先套，品項那一步只換品項、不比也不碰額度
 - 次數的句子：換一包時 `charge` 加起來是 0，會印「次數不變」（`consequences.js` 371）—— 要寫「改扣『護肝排毒』（還 1 次『腸道修復』）」，`rows` 分額度記；判準拿 `countDeltas()` 一筆一筆對，不看總和
 - 漏的站：`afterPhoto()` 2115、`claimTimeless()` 1580（沒時間的舊段也要比品項）
+
+## 做完時留下的
+
+- 沒有另開 `ivChange`，收進 `chargeChange`（`to: 'iv'`）：勾、鎖、`wantsWrite()`、`missedField`、改期那一條、確認層清勾全部現成，少十個要同步的地方
+- `tests/abovee-iv-changed.test.js` 27 條；對帳 `reconcile.mjs` 多一句與 `aboveeBucket()` 一格
+- 照片上取消的是別的品項 → `ivCancelled`（只提醒）；沒時間的舊段 → `timelessIv`
+- `aboveeDiffs()` 以前自己挑第一段比、跟 `crossCheck()` 認的那一段可能不是同一段 → 改成拿認到的那一段
