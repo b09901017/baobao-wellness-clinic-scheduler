@@ -25,12 +25,14 @@ paths:
 - **不要在任何一邊寫死一份 `demo-` 字串** —— 對不上的症狀特別壞：fixture 塞進 A 命名空間、app 讀 B，每個 E2E 都是「畫面空的」而且**沒有錯誤訊息**。
 - `tests/env.test.js` 盯著三邊算的是同一支（而且真的跑一次 shell 那條路），`app.sameNamespace()` 在每次登入後再問一次。
 - 環境設定與部署指令見 `docs/STAGING.md`。
+- **本機模擬器不推真的試算表**（2026-12-01）：「開著沒有」只問 `sheetSync.isConfigured()`，它問 `sheetPushTiming.js` 的 `pushableUrl()`（只看 hostname，`.test`／`.invalid`／`.example`／本機才推）—— 新的「會送到外面」的功能，真的設定會跟著快照進模擬器，想一次要不要也擋。`tests/sheet-push-target.test.js`、E2E 45 P5
 - **登入走的網域也照網址算**（`authDomainFor()`，ADR-0168：自己的網址就用自己的，iPad 主畫面那一顆才登得進去）—— 多一個網址（自訂網域）要先在 Google Cloud 的 OAuth 用戶端登記 `/__/auth/handler`，不然連瀏覽器分頁都登不進去
 
 ## `data/backup.js` 的 `exportAll()` 加一個集合
 
 - `scripts/restore-backup.mjs` 的 `SECTIONS` 要跟著加一列，否則還原完會**少一整類資料**，而且要等到她去找那一類東西才會發現（`notes` 與 `events` 已經被漏掉過一次，見那支檔案的檔頭；`playbooks` 是 2026-09-03 加的，兩邊同時加）。
 - `tests/restore-backup.test.js` 盯著兩邊。
+- **還原到不是正式站的專案不帶試算表的網址與密鑰**（`settingsFor()`）：帶了的話 staging 與模擬器會推到正式那一份；`settings` 加一個會送到外面的東西（網址、密鑰）時也要想它帶不帶
 - **一份文件**（`settings`＝`config/app`、`aiConfig`＝`config/ai`，2026-11-07）**不進 `SECTIONS`**、在 `checkCoverage()` 的名單上另外寫 —— 放進去的話 plan 裡多一個 `config` 路徑，`--wipe` 會把 config 底下不在備份裡的每一份（含那一份設定）標成已刪除
 
 ## 打開 app 那一段（`app.js` 的 `main()`、`auth.js`、待辦首頁的 `render()`）
