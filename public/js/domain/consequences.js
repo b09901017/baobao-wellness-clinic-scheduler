@@ -366,9 +366,19 @@ const sumCharge = (rows) => rows.reduce((sum, r) => sum + (r.charge ?? 0), 0);
 
 /**
  * 拍 Abovee 改既有那一段的次數括號（確認框與「要改的」那一塊同一支，10/16 審查：以前一邊寫「次數不變」、一邊寫「本來就不扣次數」）。
- * `free`：那幾段本來就沒扣任何一筆額度（送的／體驗、n返）。
+ * `free`：那幾段本來就沒扣任何一筆額度（送的／體驗、n返）；`swaps`：換扣另一包的那幾段（`{ from, to }` 額度的名字）。
  */
-export const changeChargeSay = (charge, { free = false } = {}) => timesSay(charge) || (free ? '（本來就不扣次數）' : '（次數不變）');
+export function changeChargeSay(charge, { free = false, swaps = [] } = {}) {
+  if (swaps.length) return swapSay(swaps);
+  return timesSay(charge) || (free ? '（本來就不扣次數）' : '（次數不變）');
+}
+
+/** 換一包（點滴品項，abovee-mail-replay/01）：`（扣「護肝排毒」1 次、還「腸道修復」1 次）`。加起來是 0，寫「次數不變」就是沒講。 */
+function swapSay(swaps) {
+  const count = (pick) => [...swaps.reduce((m, s) => m.set(pick(s), (m.get(pick(s)) ?? 0) + 1), new Map())]
+    .map(([label, n]) => `「${label}」${n} 次`).join('、');
+  return `（扣${count((s) => s.to)}、還${count((s) => s.from)}）`;
+}
 
 /**
  * 拍 Abovee 存檔前那一道確認（ADR-0104 第 2 點：十幾段只問一次，一次講完）。
@@ -461,6 +471,11 @@ export function aboveeConsequences({
   for (const [to, what] of [['trial', '體驗、不扣次數'], ['counted', '扣額度']]) {
     const list = changes.filter((r) => r.kind === 'charge' && r.to === to);
     if (list.length) lines.push(`照 Abovee 改成${what} ${list.length} 段${changeChargeSay(sumCharge(list))}`);
+  }
+  // 點滴品項跟 Abovee 不一樣（abovee-mail-replay/01）
+  const ivs = changes.filter((r) => r.kind === 'charge' && r.to === 'iv');
+  if (ivs.length) {
+    lines.push(`照 Abovee 換點滴品項 ${ivs.length} 段${changeChargeSay(sumCharge(ivs), { swaps: ivs.map((r) => r.swap).filter(Boolean) })}`);
   }
 
   // 提醒排在最前面（ADR-0138）：它是這一道裡唯一「不看就會記錯」的東西。同一天同一句只講一次
