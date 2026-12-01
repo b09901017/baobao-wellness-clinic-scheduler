@@ -831,6 +831,10 @@ export function newRowSay(item) {
   if (item.noExam) return '還沒有接得上的健檢 —— 先去約健檢；要先記的話勾起來，約好健檢之後去日曆接。';
   // ADR-0169：照片上是回訪、這位走不了一般那一條 —— 沒替她按、沒替她勾（`notMineHintFor()`）
   if (item.notMineHint) return notMineSay(item.notMineHint);
+  // 別列改期搬走、這一格空出來（abovee-mail-replay/02，`freeByMove()`）
+  if (item.freedBy) {
+    return `app 上 ${item.freedBy.startsAt} 那一段 ${item.freedBy.name} 這一次改到 ${item.freedBy.to}，這一格空出來了 —— 確定再勾。`;
+  }
   // 同一個時間照片上兩種點滴、app 上一段都不一樣：拿不準是哪一種換的（abovee-mail-replay/01，`splitIvRows()`）
   if (item.ivBeside) {
     return `app 上 ${item.ivBeside.startsAt} 有一段 ${item.ivBeside.name}，照片上這個時間不只一種點滴 —— 是換品項的話去日曆改；確定是另一段再勾。`;
@@ -980,7 +984,9 @@ export function mismatchSay(item) {
       return 'app 上這一天的這一段沒有時間（匯入的舊資料），點滴品項跟 Abovee 不一樣 —— 沒有自動改，去日曆改。';
     case 'timeless':
       return `app 上這一天的這一段沒有時間（匯入的舊資料），${photo}、app 上是「${app}」—— 沒有自動改，去日曆改。`;
-    default: return 'app 裡已經有一段，但做的不一樣。';
+    default: return item?.movedFrom
+      ? `app 裡已經有一段，但做的不一樣；app 上 ${item.movedFrom.startsAt} 有一段 ${item.movedFrom.name} —— 是改了時間的話去日曆改期。`
+      : 'app 裡已經有一段，但做的不一樣。';
   }
 }
 
@@ -991,7 +997,7 @@ const halvesTexts = (item) => (item?.halfTexts ?? []).map((t) => `「${t || '空
  * 認得人之後（或她選了人之後）才算得出來的那幾格：種類、預選的額度／器材／品項／健檢、要不要勾。
  * 她在畫面上換一個人就重算一次。
  */
-export function resolveItem(item, customerId, ctx, items = null, { taken = null } = {}) {
+export function resolveItem(item, customerId, ctx, items = null, { taken = null, others = items } = {}) {
   const next = {
     ...item, customerId: customerId ?? null,
     // 家人用別人的額度（family-merge-round 03）：「誰來的」照這一位重算 —— 換成來的那一位本人就清掉（`attendeeFor()`）
@@ -1009,7 +1015,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
     reason: null, appStatus: null, appCancelledHere: false, appCancelledSame: false, partialHistory: false,
     statusChange: null, adoptStatus: false, halfTexts: null,
     // 扣法跟 app 那一段不一樣（ADR-0154）也是那一位的那一段：換了人重算
-    chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null,
+    chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null, freedBy: null,
     // 照片為準改期（05）也是整張一起看的（`flagMoved()`）—— 換了人就不是那一位的段了
     move: null, adoptMove: false, moveWarnings: null,
     // 「看起來跟另一列是同一段」是整張一起看的（`flagRepeats()`）；換了人由 `markRepeat()` 再看一次
@@ -1037,10 +1043,11 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
   // 她「換一位」時從 `items` 算；兩個都沒有就不放寬
   const claimed = next.attendee ? taken ?? (items ? takenSlots(items, item.key) : null) : null;
   const spare = claimed ? (visitId, index) => !claimed.has(`${visitId}:${index}`) : null;
-  // 整張看過、app 那一格的段是照片上別列的（`splitIvRows()`）：不跟 app 上那一格比、當成新的。
+  // 整張看過、app 那一格的段是照片上別列的（`splitIvRows()`、底下「第二門課」、`freeByMove()`）：不跟 app 上那一格比、當成新的。
   // 記著的是「替哪一位看的」（同 `rebookedFor`）—— 換成別位就不算，換回來照算
   const aside = item.aside?.customerId && item.aside.customerId === next.customerId ? item.aside : null;
   next.ivBeside = aside?.ivBeside ?? null;
+  next.freedBy = aside?.freedBy ?? null;
   const at = next.date && next.startsAt && !aside
     ? existingAt(next.customerId, next.date, next.startsAt, ctx, { attendee: next.attendee, spare }) : null;
   if (at) {
@@ -1054,7 +1061,16 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
       && !(item.rebookedIvs?.length && !same.some(({ slot }) => ivDiffers(next.course, slot))
         && item.rebookedIvs.every((iv) => at.slots.some(({ slot }) => slot.ivProductId === iv)));
     // 預約狀態照照片（04，`crossCheck()` 的表）：要改的那一列是「已經記了」＋`statusChange`、只提醒的是對不上
-    const verdict = rebooked ? null : crossCheck(next, at, same, ctx.today);
+    let verdict = rebooked ? null : crossCheck(next, at, same, ctx.today);
+    // 同一個人同一個時間的**第二門課**（abovee-mail-replay/02）：app 那一格每一段都已經是照片上別列的（已經記了、只是狀態對不上的都算）→
+    // 這一列是新的，不是「做的不一樣」。記在 `aside` 上：之後合併扣課重算那一列（`mergedItem()`）不會又打回對不上
+    if (verdict?.reason === 'course' && others) {
+      const held = takenSlots(others, item.key);
+      if (at.slots.every(({ index }) => held.has(`${at.visit.id}:${index}`))) {
+        verdict = null;
+        next.aside = { customerId: next.customerId };
+      }
+    }
     if (verdict) {
       const { hit, ...said } = verdict;
       // 比的是 app 上哪一段、那一段她在這一層看到的是什麼（寫之前再比一次，`applyPhotoStatus()`）
@@ -1142,7 +1158,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null 
   // 09：這一位的全部來訪讀不到 → 上面的預選是拿不完整的那一份算的，不替她勾（`partialSay()` 講出來）
   const partialHistory = historyPartial(ctx, next.customerId);
   const checked = recognized && !next.cancelled && photoWantsChecked(next, ctx.today)
-    && !next.appCancelledHere && !partialHistory && !notMineHint && !bothSeconds && !next.ivBeside;
+    && !next.appCancelledHere && !partialHistory && !notMineHint && !bothSeconds && !next.ivBeside && !next.freedBy;
   return { ...next, kind: 'new', checked, partialHistory };
 }
 
@@ -1334,16 +1350,25 @@ export function readAbovee(transcripts, ctx) {
     );
   });
   // 家人那一列找不到有「誰來的」的那一段時，再看誰來的空著的舊段（8/27 那種）—— 要等每一列都認完，才知道哪幾段是別列的
-  const items = splitIvRows(withOldFamilySlots(first, ctx), ctx);
+  // 一段點滴只給一列換品項；同一個時間的第二門課要看別列認走了哪幾段（都是整張看過才知道的，排在合併扣課之前）
+  const known = splitIvRows(withOldFamilySlots(first, ctx), ctx);
+  const items = known.map((i) => (i.kind === 'mismatch' && i.reason === 'course' ? resolveItem(i, i.customerId, ctx, null, { others: known }) : i));
 
   // 照片上有沒有「合併扣課」那一欄（拍兩張時，有一張有就算）
   const hasColumn = (transcripts ?? []).some((t) => (t?.columns ?? []).some((c) => ABOVEE_KEYS[clean(c)] === 'merged'));
   // 整張一起看才知道的事，照這個順序：合併扣課的後一半（要趕在 `mergeRows()` 把它標成找不到另一半之前）→
   // 合併扣課 → 沒有時間的舊段（一對先合成一列，才對得到那一段舊的）→ 搬了時間 → 看起來是同一段 →
   // 二返接哪一次健檢 → 二返照片寫完成、接的那一次還沒做完（要知道接哪一次，排在最後）
-  const paired = claimTimeless(mergeRows(claimHalves(items, ctx, { hasColumn }), ctx, { hasColumn }), ctx);
   // 改期要知道這張照片看得到哪一段時間（跟「app 有、這次照片上沒有」同一支，05）
-  const moved = flagMoved(paired, ctx, photoBounds(transcripts, paired));
+  const together = (list) => {
+    const paired = claimTimeless(mergeRows(claimHalves(list, ctx, { hasColumn }), ctx, { hasColumn }), ctx);
+    return flagMoved(paired, ctx, photoBounds(transcripts, paired));
+  };
+  const once = together(items);
+  // 別列改期搬走、那一格空出來給這一列的（`freeByMove()`）：當成新的**整串重跑一次** —— 那一列可能是合併扣課的一半、
+  // 可能對得到沒有時間的舊段，跳過那幾步就多記一段
+  const freed = freeByMove(once, ctx);
+  const moved = freed.size ? together(items.map((i) => (freed.has(i.key) ? freed.get(i.key) : i))) : once;
   const linked = linkBatchExams(flagRepeats(moved), ctx);
   // 二返簽不簽得成已完成：既有的那幾段先（要改的 → 對不上），新的那幾列看「記完之後」的健檢；
   // 改期的那一天最後驗一次（撞到別人、二返簽不成 → 不先勾）
@@ -1517,7 +1542,7 @@ const asRecorded = (item, existing, extra = {}) => ({
   mergeOrphan: false, mergeGuess: null, mergeSplit: false, halfGuess: false,
   movedFrom: null, appCancelledHere: false, appCancelledSame: false, partialHistory: false, noExam: false, oldFamily: false,
   closeBlock: null, statusChange: null, adoptStatus: false, halfTexts: null, move: null, adoptMove: false, moveWarnings: null,
-  chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null,
+  chargeChange: null, adoptCharge: false, chargeLocked: false, ivBeside: null, freedBy: null, reason: null, appStatus: null,
   kind: 'recorded', checked: false, existing, ...extra,
 });
 
@@ -2317,14 +2342,18 @@ export function countDeltas(entitlements = [], before = [], after = []) {
 function flagMoved(items, ctx, bounds) {
   const olds = new Map();
   for (const item of items) {
-    if (item.kind !== 'new' || item.cancelled || !item.customerId || !item.date || !item.course) continue;
+    // 對不上（同一格 app 記的是別門課，`course`）的也可能是改期：那一格的別段也改了時間（兩個時段對調，abovee-mail-replay/02）
+    if (item.kind !== 'new' && !(item.kind === 'mismatch' && item.reason === 'course')) continue;
+    if (item.cancelled || !item.customerId || !item.date || !item.course) continue;
     // app 上這個時間有一段取消了（ADR-0144）：常常是日曆上先改了時間、Abovee 還沒改 —— 那不是 Abovee 改了時間，
     // 照 ADR-0144 走（新的、不預設勾、「app 上這一段取消過」）。以前會被認成「Abovee 把 11:00 改回 10:00」（中途發現 17）
     if (item.appCancelledHere) continue;
-    // 照片上這一位這一天出現過的每一個時間都算「有人對到了」（取消的列也算）—— 先把同一個時間的配完，
-    // 再看剩下的：同一天上午、下午各一段 SIS 時兩列各對各的，不會互相搶
+    // 照片上這一位這一天每一個時間的**那一門課**算「有人對到了」（取消的列也算）—— 先把同一個時間的配完，
+    // 再看剩下的：同一天上午、下午各一段 SIS 時兩列各對各的，不會互相搶。
+    // **要同一門課**（abovee-mail-replay/02）：15:30 那三樣改到 14:45、15:30 換成 SIS 時，只看時間的話 15:30 那三樣以為有人對到了，
+    // 認不出改期 —— 舊的留著、新的又記一段。課程認不出來的那一列擋整個時間（看不出來就不猜）
     // 家人那一列只跟家人那幾列、家人那幾段配（`sameWho()`／`sameAttendee()`，family-merge-round 03）：先生 11:00 那一列不是太太 10:00 那一段改了時間
-    const seen = new Set(items.filter((o) => o.customerId === item.customerId && o.date === item.date && sameWho(o, item)).flatMap(timesOf));
+    const seen = items.filter((o) => o.customerId === item.customerId && o.date === item.date && sameWho(o, item)).flatMap(spotsOf);
     // 同一天兩種點滴都改時間：先跟品項一樣的那一段配（都不一樣才配品項換了的）
     const all = movedSlots(item, seen, ctx);
     const exact = all.filter((o) => !ivDiffers(item.course, o.slot));
@@ -2342,6 +2371,7 @@ function flagMoved(items, ctx, bounds) {
     // 照片上這一列讀不出時間就不知道改到哪裡 —— 照舊
     const sure = Boolean(item.startsAt) && found.length === 1 && claims.get(old.id) === 1 && acceptsMoreSlots(old.status)
       && inPhoto(bounds, item.date, old.slot.startsAt);
+    // 拿不準：新的那一列照舊不先勾；對不上的照舊對不上（那一格 app 上另有一段），兩種都講是哪一段
     if (!sure) return { ...item, movedFrom, checked: false };
     const existing = {
       visitId: old.visit.id, date: old.visit.date, slotIndex: old.index,
@@ -2370,7 +2400,43 @@ function flagMoved(items, ctx, bounds) {
   });
 }
 
-/** app 上那一天還活著、同一個課程（器材對得上、返數一樣）、照片上沒有那個時間的那幾段。 */
+/**
+ * 別列改期搬走之後，那一格空出來的列（abovee-mail-replay/02）：Abovee 上 10:00 的點滴改到 10:30、10:00 另外排了功醫門診 ——
+ * 功醫門診那一列是「對不上」，可是 app 10:00 那一段這一次就要搬走了。app 那一格每一段都是別列的（搬走的、原地認走的）→ 當成新的一段。
+ * **一律不先勾**、講一句：改期那一個勾可能被拿掉（`checkMoves()` 撞期、她自己按），那時 10:00 那一段還在。
+ *
+ * @returns {Map<string, object>} 列的 key → 重判過的那一列
+ */
+function freeByMove(items, ctx) {
+  const out = new Map();
+  const moving = new Map(items.filter((i) => i.move && Number.isInteger(i.existing?.slotIndex))
+    .map((i) => [`${i.existing.visitId}:${i.existing.slotIndex}`, i]));
+  if (!moving.size) return out;
+  for (const item of items) {
+    if (item.kind !== 'mismatch' || item.reason !== 'course' || !item.customerId) continue;
+    const at = existingAt(item.customerId, item.date, item.startsAt, ctx, { attendee: item.attendee ?? null });
+    if (!at?.live) continue;
+    const held = takenSlots(items, item.key);
+    const keys = at.slots.map(({ index }) => `${at.visit.id}:${index}`);
+    if (!keys.every((k) => held.has(k))) continue;
+    const gone = keys.map((k) => moving.get(k)).find(Boolean);
+    if (!gone) continue;
+    const freedBy = { startsAt: gone.existing.startsAt, name: gone.movedFrom?.name ?? '', to: gone.move.slot.startsAt };
+    out.set(item.key, resolveItem({ ...item, aside: { customerId: item.customerId, freedBy } }, item.customerId, ctx));
+  }
+  return out;
+}
+
+/** 一列（合併扣課連後一半）在照片上佔的「時間＋那一門課」。 */
+const spotsOf = (i) => (i.merged?.parts?.length ? i.merged.parts : [i]).filter((p) => p.startsAt)
+  .map((p) => ({ startsAt: p.startsAt, course: p.course ?? null }));
+
+/** 照片上那一格是不是 app 這一段：同一個時間、同一門課（器材有一邊沒寫不比、返數一樣、品項不一樣不算）。課程認不出來的當成是。 */
+const spotCovers = ({ startsAt, course }, slot) => startsAt === slot.startsAt && (!course
+  || (course.courseId === slot.courseId && (!course.equipmentId || !slot.equipmentId || course.equipmentId === slot.equipmentId)
+    && (course.nth ?? null) === (nthOf(slot) ?? null) && !ivDiffers(course, slot)));
+
+/** app 上那一天還活著、同一個課程（器材對得上、返數一樣）、照片上那個時間沒有這一門課的那幾段。 */
 function movedSlots(item, seen, ctx) {
   const { courseId, equipmentId, nth = null } = item.course;
   const out = [];
@@ -2380,7 +2446,7 @@ function movedSlots(item, seen, ctx) {
       if (isLiveSlot(slot) && slot.courseId === courseId && sameAttendee(slot, item)
         && (!equipmentId || !slot.equipmentId || slot.equipmentId === equipmentId)
         && (nthOf(slot) ?? null) === nth
-        && slot.startsAt && !seen.has(slot.startsAt)) {
+        && slot.startsAt && !seen.some((x) => spotCovers(x, slot))) {
         out.push({ id: `${visit.id}:${index}`, visit, index, slot, status: slotStatus(visit, slot) });
       }
     });
@@ -2473,29 +2539,40 @@ export function applyPhotoMove(visit, items = [], { at = new Date().toISOString(
 function checkMoves(items, ctx) {
   const wanted = items.filter((i) => i.move && i.adoptMove);
   if (!wanted.length) return items;
-  const { groups } = planAbovee(items, ctx);
   const notes = new Map();
-  for (const item of wanted) {
-    const visit = (ctx.visitsBy?.[item.customerId] ?? []).find((v) => v?.id === item.existing.visitId);
+  for (const visitId of new Set(wanted.map((i) => i.existing.visitId))) {
+    const { customerId } = wanted.find((i) => i.existing.visitId === visitId);
+    const visit = (ctx.visitsBy?.[customerId] ?? []).find((v) => v?.id === visitId);
     if (!visit) continue;
-    const guard = {
-      entitlements: ctx.entitlementsBy?.[item.customerId] ?? [], visits: afterPhoto(item.customerId, groups, items, ctx), coursesById: chainCoursesOf(ctx),
-    };
-    // 扣法勾著的話先套（staging-polish 16）：不然拿舊的時長去驗撞期與重疊
-    const charged = item.adoptCharge ? applyPhotoCharge(visit, [item], ctx).visit : visit;
-    const { visit: after, blocked } = applyPhotoMove(charged, [item], { guard });
-    if (blocked[item.key]) {
-      notes.set(item.key, { adoptMove: false, adoptCharge: false, closeBlock: blocked[item.key] });
-      continue;
+    // **同一天的改期一起套完再驗**（abovee-mail-replay/02）：兩個時段對調時一列一列驗，每一列都撞到另一列還沒搬走的那一段。
+    // 有一列驗不過就不先勾、其餘的再驗一次（它沒搬的話別列可能就撞了）—— 每一圈至少少一列，走得完
+    for (;;) {
+      const list = items.map((i) => (notes.has(i.key) ? { ...i, ...notes.get(i.key) } : i));
+      const mine = list.filter((i) => i.move && i.adoptMove && i.existing.visitId === visitId);
+      if (!mine.length) break;
+      const { groups } = planAbovee(list, ctx);
+      const guard = {
+        entitlements: ctx.entitlementsBy?.[customerId] ?? [], visits: afterPhoto(customerId, groups, list, ctx), coursesById: chainCoursesOf(ctx),
+      };
+      // 扣法勾著的話先套（staging-polish 16）：不然拿舊的時長去驗撞期與重疊
+      const charged = applyPhotoCharge(visit, mine, ctx).visit;
+      const { visit: after, blocked, at } = applyPhotoMove(charged, mine, { guard });
+      const check = checkCtxFor(groups, { customerId, date: after.date, visit: after }, ctx);
+      const { errors } = validateVisit(after, check);
+      // 搬之前就疊著的那一對（身體組成＋體適能＋營養諮詢一起做、整組搬時間）不是改期造成的 —— 不因此不先勾
+      const oldOf = new Map(mine.filter((i) => Number.isInteger(at[i.key])).map((i) => [at[i.key], i.existing.slotIndex]));
+      const pairOf = (w) => w.slots.map((n) => oldOf.get(n) ?? n).sort((x, y) => x - y).join('|');
+      const already = new Set(warningDetails(visit, check).filter((w) => w.source === 'overlap').map(pairOf));
+      const warnings = warningDetails(after, check).filter((w) => mustSee(w) && !(w.source === 'overlap' && already.has(pairOf(w))));
+      const bad = mine.flatMap((item) => {
+        if (blocked[item.key]) return [[item.key, { adoptMove: false, adoptCharge: false, closeBlock: blocked[item.key] }]];
+        const said = [...errors, ...warnings.filter((w) => w.slots.includes(at[item.key])).map((w) => w.text)];
+        // 改期不先勾，扣法也不先勾（理由同 `flagMoved()`）
+        return said.length ? [[item.key, { adoptMove: false, adoptCharge: false, moveWarnings: said }]] : [];
+      });
+      if (!bad.length) break;
+      for (const [key, note] of bad) notes.set(key, note);
     }
-    const check = checkCtxFor(groups, { customerId: item.customerId, date: after.date, visit: after }, ctx);
-    const at = after.slots.length - 1;
-    const said = [
-      ...validateVisit(after, check).errors,
-      ...warningDetails(after, check).filter((w) => mustSee(w) && w.slots.includes(at)).map((w) => w.text),
-    ];
-    // 改期不先勾，扣法也不先勾（理由同 `flagMoved()`）
-    if (said.length) notes.set(item.key, { adoptMove: false, adoptCharge: false, moveWarnings: said });
   }
   return items.map((i) => (notes.has(i.key) ? { ...i, ...notes.get(i.key) } : i));
 }
@@ -2652,7 +2729,9 @@ function mergedItem(a, b, ctx, { guess = null } = {}) {
     course: { ...a.course, durationMin: minutes ?? a.course.durationMin },
     merged: { parts: [a, b], labels, minutes, note: `合併扣課：${labels.join('＋')}` },
   }, a.customerId, ctx);
-  return guess ? { ...item, mergeGuess: guess } : item;
+  // 後一半是「別列改期搬走才空出來」的那一種（`freeByMove()`）：合起來也不先勾
+  const freedBy = item.freedBy ?? (b.aside?.customerId === item.customerId ? b.aside.freedBy ?? null : null);
+  return { ...item, ...(guess ? { mergeGuess: guess } : {}), ...(freedBy ? { freedBy, checked: false } : {}) };
 }
 
 /**
@@ -2717,7 +2796,7 @@ export const needsAttention = (item) => item?.kind === 'mismatch'
   // 照片上是回訪、這位走不了一般那一條（ADR-0169）：沒先按、沒先勾，要她決定是不是「健檢不是我排的」
   || (!item?.cancelled && item?.kind === 'new'
     && Boolean(item?.mergeOrphan || item?.movedFrom || item?.appCancelledSame || item?.noExam || item?.notMineHint || item?.bothSeconds
-      || item?.ivBeside))
+      || item?.ivBeside || item?.freedBy))
   // 照片上的預約狀態不合理或拿不準（03）：還沒到就寫完成／失約、日子過了還沒結案、讀不出來、兩張不一樣、
   // 合併扣課兩列不一樣、二返簽不成已完成 —— 這幾種都沒先勾好，要她決定（`photoRowSays()` 講為什麼）
   || (!item?.cancelled && item?.kind === 'new' && photoRowSays(item).length > 0)
@@ -3025,9 +3104,9 @@ const inPhoto = (bounds, date, startsAt) => (bounds?.ranges ?? []).some((r) => w
  * `everyone` → 不看照片上幾位、對每一位（月底對帳：一整個月、每一位都要對）。**範圍**照舊只看 `photoBounds()`。
  * **哪幾段算 app 有**：來訪還在、那一段還活著（未到也算 —— Abovee 上失約的那一列還在）、**那門課壓在 Abovee**
  *（`bookingSystemOf()`：健檢壓 Examine、HRV 不用壓，都不算；認不得的課照它的猜法算 Abovee）。
- * **哪幾段算照片上有**：同一位、同一天，而且開始時間一樣（合併扣課的另一半也算）；那一段沒有開始時間的話，
+ * **哪幾段算照片上有**：同一位、同一天，而且開始時間一樣、**同一門課**（合併扣課的另一半也算，ADR-0186）；那一段沒有開始時間的話，
  * 照片上那一天有同一門課；被「搬了時間」指到的那一段也算；照片上那一位那一天有一列讀不出時間 → 那一天都算。
- * **照片上那一天那個時間有一列還沒認出是誰** → 先不列（那一列可能就是他）。
+ * **照片上那一天那個時間有一列還沒認出是誰、課程一樣或認不出來** → 先不列（那一列可能就是他）。
  *
  * @param {object[]} transcripts 那一次的抄字（`photoSpan()` 讀）
  * @param {object[]} items `readAbovee()` 的那幾列（她改過之後的）
@@ -3045,15 +3124,21 @@ export function absentFromPhoto(transcripts, items, ctx, { everyone = false } = 
   const courses = new Map((ctx.master?.courses ?? []).map((c) => [c.id, c]));
   const nameOf = (id, visit) => (ctx.customers ?? []).find((c) => c.id === id)?.name ?? visit?.customerName ?? '';
 
-  const onPhoto = (who, date, slot) => {
+  const onPhoto = (who, date, slot, id) => {
     const here = list.filter((i) => i.date === date);
-    // 還沒認出是誰的那一列可能就是他
-    if (here.some((i) => !i.customerId && (!slot.startsAt || !i.startsAt || i.startsAt === slot.startsAt))) return true;
+    const covers = (i) => spotsOf(i).some((x) => spotCovers(x, slot));
+    // 還沒認出是誰的那一列可能就是他（時間一樣、課程一樣或認不出來的才算 —— 課程不一樣的不會是這一段，abovee-mail-replay/02）
+    if (here.some((i) => !i.customerId && (!slot.startsAt || !i.startsAt || covers(i)))) return true;
+    // 照片上哪一列認的就是這一段（已經記了、對不上、改期的舊時間）
+    if (here.some((i) => Number.isInteger(i.existing?.slotIndex) && `${i.existing.visitId}:${i.existing.slotIndex}` === id)) return true;
     // 有「誰來的」的那一段只算家人那幾列（family-merge-round 03）；誰來的空著的照舊誰都算（舊資料可能就是家人那一段）
     const mine = here.filter((i) => i.customerId === who && (!attendeeOf(slot) || Boolean(i.attendee)));
     if (mine.some((i) => !i.startsAt)) return true;
     if (!slot.startsAt) return mine.some((i) => i.course?.courseId === slot.courseId);
-    return mine.some((i) => timesOf(i).includes(slot.startsAt) || i.movedFrom?.startsAt === slot.startsAt);
+    // **同一個時間要同一門課**（02）；那一列已經喊「做的不一樣」、「不只一種點滴」的就是在講這一段，不再列一次
+    return mine.some((i) => covers(i) || (i.kind === 'mismatch' && i.reason === 'course' && i.startsAt === slot.startsAt)
+      || i.ivBeside?.startsAt === slot.startsAt
+      || (i.movedFrom?.startsAt === slot.startsAt && i.course?.courseId === slot.courseId));
   };
 
   const slots = [];
@@ -3065,7 +3150,7 @@ export function absentFromPhoto(transcripts, items, ctx, { everyone = false } = 
         if (!isLiveSlot(slot)) return;
         if (bookingSystemOf(courses.get(slot.courseId) ?? null) !== 'Abovee') return;
         if (!inPhoto({ ranges }, visit.date, slot.startsAt)) return;
-        if (onPhoto(who, visit.date, slot)) return;
+        if (onPhoto(who, visit.date, slot, `${visit.id}:${index}`)) return;
         slots.push({
           key: `${visit.id}:${index}`,
           customerId: who,

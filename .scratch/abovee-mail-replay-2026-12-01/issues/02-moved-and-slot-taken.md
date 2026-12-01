@@ -1,6 +1,6 @@
 # 02 改了時間、原本那一格又排了別的（P5；P3 同一個判斷）
 
-Status: todo
+Status: done
 Blocked by: 01（同一塊後處理，免得互蓋）
 動工前先讀：`.claude/rules/abovee.md`、ADR-0108、0129、0144、0149、0153、`tests/abovee-moved*.test.js`、`tests/abovee-absent*.test.js`
 
@@ -45,3 +45,9 @@ Blocked by: 01（同一塊後處理，免得互蓋）
 - 對調：`rebookSlot()` 原位取消、接尾巴，`slotIndex` 不會跑；`checkMoves()` 現在一列一列驗、兩段必互撞 → 改成同一位同一天勾著的改期**一起套完再驗**
 - P3 的列換走再換回來，單列判不出別列認走 —— `resolveItem(…, items)` 有 `items` 時要看
 - 對調的測試，照片前後要有別列（頭尾那一個時間不算在範圍裡）
+
+## 做完時留下的
+
+- `tests/abovee-slot-taken.test.js`；「第二步」不是接在 `flagMoved()` 後面補一列，而是把那幾列換成新的**整串後處理重跑一次**（合併扣課、沒時間的舊段不會被跳過）
+- 真的重放那一天（三樣檢查一起改時間）本來就互相重疊 → `checkMoves()` 認「搬之前就疊著」的那一對，不然整組不先勾
+- 中途發現（沒修，記在 HANDOFF）：`sameCourseHere()` 不比返數 —— app 二返、Abovee 同一格改成三返，會說「已經記了」
