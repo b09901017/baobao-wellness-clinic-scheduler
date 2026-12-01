@@ -24,6 +24,7 @@ paths:
 - 「做什麼」那一排：一次性客人是 `slotOptions.js` 的 `guestOptions()`（全部的課、先分類再項目、「其他 ▸」留「＋ n返」與「健檢不是我排的」、**沒有送的／體驗**，值 `guestPick()`／`guestCourseIdOf()`，畫法 `giftFold.coursesHtml()`）；轉成我的客戶之後多一顆「二返（一次性那一次）」（`oneTimeSecondOptions()`、`ONE_TIME_SECOND_PICK`、`isOneTimeSecond`，有 `oneTimeOwed()` 才有），來訪編輯器、壓表、拍 Abovee 三個入口都認。
 - **入口只有日曆新增與拍 Abovee**（「記成一次性客人」她按了才建，`recordGuestOnPhoto()`；**不看預約來源猜**），壓表不做。
 - 讀取卡片最上面「一次性」畫在 `visitReadHtml()` 裡、找人的框標 `.guestmark`；日曆那一格、待辦那一列不標，段的名字不加尾巴。
+- 勾完成「約二返」那一道的「先去壓表／先去日曆排」也照這個（`consequences.js` 的 `unbookedNextLine()`，讀 `labelGuestBookings()` 記的那幾張）。
 - 「約二返」那一張的「去壓表」對他換成「去日曆排」——**轉成我的客戶之後、接的是一次性那一次的健檢也是**；判斷只有 `nthFollowup.js` 的 `followupGoesToCalendar()`（`home.js` 的 `labelGuestBookings()`／`bookFollowup()` 共用）。
 - **一次性客人身上每一段都要標一次性**（`validateVisit()`，扣著真的額度也擋；來訪編輯器不拿額度當預設）；建名字卡與轉成我的客戶都沒有復原。
 - 轉成客戶的確認框句子在 `consequences.js` 的 `toMyCustomerConsequences()`；新增客戶打到同名的一次性客人講 `GUEST_SAME_NAME`（**批次建立也是**：`bulkCustomers.js` 的 `duplicatesOf()` 把他另外數成 `guests`、不算「已經有 N 位」，那一句只走 `duplicateSay()`）。

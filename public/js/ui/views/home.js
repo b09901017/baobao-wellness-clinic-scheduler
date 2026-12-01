@@ -51,7 +51,7 @@ import {
 } from '../../domain/dates.js';
 import { wireDrag, openSheet } from '../components/sheet.js';
 import {
-  confirmConsequences, closeConsequences, cancelConsequences, closedSay, cancelChainLines, closeBlockSay,
+  confirmConsequences, closeConsequences, cancelManyConsequences, unbookedNextLine, closedSay, cancelChainLines, closeBlockSay,
 } from '../../domain/consequences.js';
 import {
   FOLLOWUP_TASK_KIND, REPORT_TASK_KIND, bookingStateForTask, pairsOf, cannotClose, closeBlocks,
@@ -1294,7 +1294,9 @@ async function labelGuestBookings(root, tasks = []) {
     }
   }
   for (const t of mine) {
+    guestFollowups.delete(t.id);
     if (!followupGoesToCalendar(who.get(t.customerId) ?? null, exams.get(t.visitId) ?? null, entsBy.get(t.customerId) ?? [], coursesById)) continue;
+    guestFollowups.add(t.id);
     for (const btn of root.querySelectorAll(`[data-book-followup="${t.id}"], [data-who-book="${t.id}"]`)) {
       btn.textContent = '去日曆排';
       btn.dataset.guest = 'true';
@@ -2113,6 +2115,8 @@ function fillVisitInfo(el) {
  * 而重畫不該把已經讀回來的東西丟掉。
  */
 let followupBookings = new Map();
+/** 「約二返」裡去日曆排的那幾張（一次性那一串，`labelGuestBookings()` 問出來的）。勾完成那一句要跟那一列的按鈕講同一種話 */
+const guestFollowups = new Set();
 
 /**
  * 那幾張「約二返」對應的健檢，二返到底約了沒。
@@ -2694,7 +2698,7 @@ async function markDone(ctx) {
         `⚠️ 其中 ${unbooked.length} 筆還沒看到二返的預約`
           + `（${unbooked.slice(0, 3).map((t) => t.customerName ?? '（沒有名字）').join('、')}）`,
         '勾掉之後那幾次健檢就不會再出現在待辦上了',
-        '如果只是還沒回來記，先去壓表比較安全',
+        unbookedNextLine(unbooked, guestFollowups),
       ] : []),
       '它們會移到「已完成」，不會消失',
       '勾錯了在那一格點回來就好',
@@ -3546,26 +3550,21 @@ async function applyConfirm(ctx) {
   }
 
   // **一段 ✓ 都沒有就是取消**（不是退回待確認），而這一下給不出復原（`undoable: false`）——
-  // 先問一次（prelaunch-audit-2026-09-23/issues/12）。後果走 `cancelConsequences()`，
-  // 同批次取消那一頁的作法（逐筆算完去重），不在這裡另寫一份（ADR-0070）。
+  // 先問一次（prelaunch-audit-2026-09-23/issues/12）。後果走 `cancelManyConsequences()`，
+  // 同批次取消那一頁（好幾天的收成一份），不在這裡另寫一份（ADR-0070）。
   if (asked.size === rejected.size) {
-    const said = new Set();
-    for (const v of visits) {
-      const mine = askedIn(v);
-      if (!mine.length) continue;
-      // 讀不到任務就少講那幾句，不擋（同日曆的取消那一道）
-      const tasks = await tasksData.listByVisitForSync(v.id).catch(() => []);
-      const lines = cancelConsequences({
-        visit: v, coursesById: ctx.coursesById ?? {}, tasks, slotIndex: mine,
-        sheetSyncOn: isConfigured(ctx.settings), customerVisits,
-      });
-      for (const line of lines) said.add(line);
-    }
+    const cancels = visits.filter((v) => askedIn(v).length).map((v) => ({ visit: v, at: askedIn(v) }));
+    // 讀不到任務就少講那幾句，不擋（同日曆的取消那一道）
+    const tasks = (await Promise.all(cancels.map(({ visit: v }) => tasksData.listByVisitForSync(v.id).catch(() => [])))).flat();
+    const said = new Set(cancelManyConsequences({
+      cancels, coursesById: ctx.coursesById ?? {}, tasks,
+      sheetSyncOn: isConfigured(ctx.settings), customerVisits,
+    }));
     // 健檢那條鏈：全部套上去之後算一次（`cancelChainLines()`，同批次取消那一頁）
     for (const line of cancelChainLines({
       customer: { id: opened.customerId, name: visits[0]?.customerName ?? null },
       visits: customerVisits,
-      cancels: visits.filter((v) => askedIn(v).length).map((v) => ({ visit: v, at: askedIn(v) })),
+      cancels,
       chain: await visitsData.chainInputs(opened.customerId, ctx.coursesById ?? {}, customerVisits),
       coursesById: ctx.coursesById ?? {},
     })) said.add(line);
