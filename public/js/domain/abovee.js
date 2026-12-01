@@ -264,8 +264,8 @@ function nthOf(name) {
  * 5. **前面都認不出來**才比「差一個字」（`nearFrom()`，ADR-0128）：結果多一格 `near`（照片上的原字、認成哪一筆），
  *    確認層講出來。本來認得的一筆都不會走到這裡。**差一個字有兩筆以上（不猜）就停**，不往下一步猜
  * 6. 返字讀錯的（`三反`、`二版`，`numeralFrom()`）與**開頭剛好是主檔上的名字、後面黏了字**（`tailFrom()`，ADR-0186）：
- *    Abovee 有一種版面，課程右邊是長長的備註，抄字會黏進這一格。`near.how` 講是哪一種 —— `tail`（名字後面是分鐘或空白）照一般的勾，
- *    `glued`（品項後面直接黏中文）與 `numeral` 不先勾
+ *    Abovee 有一種版面，課程右邊是長長的備註，抄字會黏進這一格。`near.how` 講是哪一種 —— `tail`（名字後面是分鐘）照一般的勾，
+ *    `space`／`glued`（品項後面隔空白、直接黏中文）與 `numeral` 不先勾
  *
  * `durationMin` 是結尾的數字（整格對上的是 null —— 那個數字是名字的一部分）：
  * 挑額度時 `SIS 30` 與 `SIS 60` 是兩筆、二返約的時候選 30 或 60（ADR-0122）都讀它。
@@ -277,7 +277,7 @@ function nthOf(name) {
  * @param {{courses?: object[], equipment?: object[], ivProducts?: object[]}} master
  * @returns {{courseId: string, equipmentId: string|null, ivProductId: string|null,
  *            durationMin: number|null, nth: number|null, uncounted: boolean,
- *            near?: {seen: string, as: string, how?: 'tail'|'glued'|'numeral'}}|null}
+ *            near?: {seen: string, as: string, how?: 'tail'|'space'|'glued'|'numeral'}}|null}
  *   `nth`：n返 的第幾返（只有 `三返` 那種寫法有）；`uncounted`：那門課不算次數（ADR-0121）
  */
 export function courseFrom(text, { courses = [], equipment = [], ivProducts = [] } = {}) {
@@ -359,24 +359,34 @@ function numeralFrom(text, name, durationMin, courses, result) {
 /**
  * 開頭剛好是主檔上的名字、後面黏了字（ADR-0186）。拿開頭那一截回去跑 `courseFrom()` 前四步，認得才算：
  *
- * 1. 到第一個數字（分鐘）為止：`ILIB 60 備註`、`ILIB 60備註` → `ILIB 60`
- * 2. 到第一個空白為止：`護心抗老 第一次打` → `護心抗老`
- * 3. **只有品項**：整個名字（三個中文字以上）後面直接黏中文：`腸道修復組` → 腸道修復，最長的先、同長兩筆不猜。
- *    課程與器材不放寬 —— `高能量磁場` 不是高能量雷射、`復能換靜脈雷射` 不是復能
+ * 1. 到第一個數字（分鐘）為止：`ILIB 60 備註`、`ILIB 60備註` → `ILIB 60`（`tail`，照常勾）
+ * 2. **只有品項**：到第一個空白為止（`護心抗老 第一次打`，`space`），或整個名字（三個中文字以上）後面直接黏中文
+ *   （`腸道修復組`，`glued`；最長的先、同長兩筆不猜）—— 這兩種不先勾。
+ *    課程與器材不放寬 —— `高能量 磁場` 不是高能量雷射、`復能 換靜脈雷射` 不是復能
+ *
+ * **後面那一截還認得出別的課程、品項，或寫著體驗 → 整格不認**（審查 12/1：`SIS 60 IN 30`、`護肝排毒 腸道修復`、`EECP 60 體驗`）。
  */
 function tailFrom(text, master) {
   const exact = (head) => {
     const hit = courseFrom(head, master);
     return hit && !hit.near ? hit : null;
   };
+  const foreign = (rest) => {
+    const t = rest.trim();
+    if (!t) return false;
+    const hit = courseFrom(t, master);
+    return /體驗/.test(t) || Boolean(hit && (!hit.near || hit.near.how === 'tail' || hit.near.how === 'space'));
+  };
   const withTail = (hit, as, how) => ({ ...hit, near: { seen: text, as, how } });
-  const timed = text.match(/^\D*\D\s*\d{1,3}(?!\d)(?:\s*(?:mins?|分鐘?))?/i)?.[0]?.trim();
+
+  const timed = text.match(/^\D*\D\s*\d{1,3}(?!\d)(?:\s*(?:mins?|分鐘?))?/i)?.[0] ?? '';
+  const byTime = timed && timed !== text ? exact(timed.trim()) : null;
+  if (byTime) return foreign(text.slice(timed.length)) ? null : withTail(byTime, timed.trim(), 'tail');
+
   const first = text.split(' ')[0];
-  for (const head of [timed, first]) {
-    if (!head || head === text) continue;
-    const hit = exact(head);
-    if (hit) return withTail(hit, head, 'tail');
-  }
+  const bySpace = first !== text ? exact(first) : null;
+  if (bySpace?.ivProductId) return foreign(text.slice(first.length)) ? null : withTail(bySpace, first, 'space');
+
   const cell = squash(text);
   const names = live(master.ivProducts).flatMap((p) => [p.name, p.shortName, ...(p.aboveeNames ?? [])].filter(Boolean)
     .map((n) => ({ id: p.id, name: p.name, n: squash(n) })))
@@ -385,7 +395,7 @@ function tailFrom(text, master) {
   const longest = names.filter(({ n }) => n.length === names[0].n.length);
   if (!longest.length || new Set(longest.map((x) => x.id)).size > 1) return null;
   const hit = exact(longest[0].n);
-  return hit ? withTail(hit, longest[0].name, 'glued') : null;
+  return hit && !foreign(cell.slice(longest[0].n.length)) ? withTail(hit, longest[0].name, 'glued') : null;
 }
 
 /**

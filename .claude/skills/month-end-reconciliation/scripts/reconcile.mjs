@@ -423,8 +423,10 @@ for (const item of items) {
     }
     // 點滴品項不一樣（拍 Abovee 的 `chargeChange.to === 'iv'`，abovee-mail-replay/01）：扣的是不同的一包
     else if (item.chargeChange?.to === 'iv') {
-      const { ivName, ivWas } = item.chargeChange;
-      push('fix', 'charge', base, `點滴品項不一樣：Abovee 是「${ivName}」、app 是「${ivWas}」`, '確認那天打的是哪一種；照 Abovee 的話 app 那一段換品項（扣的那一包跟著換）');
+      const { ivName, ivWas, entitlementId, stuck } = item.chargeChange;
+      const swaps = stuck || (entitlementId && entitlementId !== (item.existing?.entitlementId ?? null));
+      push('fix', 'charge', base, `點滴品項不一樣：Abovee 是「${ivName}」、app 是「${ivWas}」`,
+        `確認那天打的是哪一種；照 Abovee 的話 app 那一段換品項${swaps ? '（扣的那一包跟著換）' : '（扣的那一筆不變）'}`);
     }
     if (item.diffs) {
       push('note', 'diffs', base, '治療師或診間跟 Abovee 不一樣', '不影響次數；要改去日曆');
@@ -451,8 +453,12 @@ for (const item of items) {
       }
       // 家人的扣課後來才在 Abovee 補上（abovee-mail-replay/03）：那一段記在來的那一位自己身上、扣他自己的
       case 'payerChanged':
-        push('fix', 'other', base, `${familyWho(item)}來的、Abovee 扣的是這一位，app 記在來的那一位自己身上（扣到他自己的）`,
-          '去日曆取消來的那一位那一段，再把這一段記在這一位身上（誰來的寫他）');
+        if (ps === 'cancelled') {
+          push('fix', 'stillBooked', base, `${familyWho(item)}來的、${photoWord(item)}，app 記在來的那一位自己身上、還排著`, '日曆 → 來的那一位那一段 → 取消這一段');
+        } else {
+          push('fix', 'other', base, `${familyWho(item)}來的、Abovee 扣的是這一位，app 記在來的那一位自己身上（扣到他自己的）`,
+            '去日曆取消來的那一位那一段，再把這一段記在這一位身上（誰來的寫他）');
+        }
         break;
       case 'appDoneStays':
         push('fix', 'status', base, `${photoWord(item)}，app 已經是「已完成」（${guestItem(item) ? GUEST_NO_COUNT : '扣了一次'}）`,

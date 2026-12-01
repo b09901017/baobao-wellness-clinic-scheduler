@@ -35,7 +35,7 @@ describe('courseFrom()：開頭剛好是主檔上的名字', () => {
 
   test('名字、空白、備註', () => {
     const c = at('護心抗老 第一次打');
-    assert.deepEqual([c.ivProductId, c.near.how], ['iv-heart', 'tail']);
+    assert.deepEqual([c.ivProductId, c.near.how], ['iv-heart', 'space']);
   });
 
   test('品項後面直接黏中文：認得，記著是黏的（不先勾）', () => {

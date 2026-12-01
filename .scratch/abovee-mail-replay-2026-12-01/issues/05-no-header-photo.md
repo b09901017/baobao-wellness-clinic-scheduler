@@ -1,6 +1,6 @@
 # 05 沒拍到表頭的截圖（P1）
 
-Status: todo
+Status: done
 Blocked by: 04（提示詞同一版，重考一次）
 動工前先讀：`.claude/rules/photos.md`、ADR-0099、`functions/transcripts/aboveeList.js` 開頭的註解、`docs/STAGING.md`
 
@@ -29,3 +29,13 @@ Blocked by: 04（提示詞同一版，重考一次）
 
 - 既有測試釘著提示詞的「切掉」「不要抄」「電話」（`abovee-halves-room` 109、`ai-transcripts` 97）：換版要留著這幾個詞
 - 重考不是 `node --test` 盯得住的：結果寫進這一支底下
+
+## 做完時留下的
+
+| 提示詞 | 84 張讀到 | 列 | 課程格黏字 |
+|---|---|---|---|
+| 現行 | 63 | 511 | 13 |
+| 試改版 | 84 | 575 | 1 |
+| **定版（這一支）** | **84** | **575** | **0** |
+
+走 staging 的 Gemini、84 張各一次、US$0.755。一列都沒讀到是 `noRows`，不再叫她拍含姓名的那一半。**staging 的 Function 要部署**；正式的她另外說。
