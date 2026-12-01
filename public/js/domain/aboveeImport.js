@@ -1296,10 +1296,14 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null,
     }
     if (verdict?.hit && !next.cancelled && ivDiffers(next.course, verdict.hit.slot) && holders.has(keyOf(verdict.hit))) {
       const { hit } = verdict;
-      const sure = !holders.get(keyOf(hit)).chargeChange?.ivProductId;
+      const by = holders.get(keyOf(hit));
+      const sure = !by.chargeChange?.ivProductId;
       verdict = null;
       next.ivBeside = sure ? null : { startsAt: hit.slot.startsAt, name: nameOfSlot(hit.slot) };
-      next.aside = { customerId: next.customerId, ivBeside: next.ivBeside };
+      // 佔著的那一列照片上已取消、app 取消不掉（已完成、未到）：同「第二門課」，不先勾、講一句
+      next.stuckBy = by.cancelled && by.statusChange?.to !== 'cancelled'
+        ? { startsAt: hit.slot.startsAt, name: nameOfSlot(hit.slot), status: hit.status } : null;
+      next.aside = { customerId: next.customerId, ivBeside: next.ivBeside, stuckBy: next.stuckBy };
     }
     // 課程認不出來的已取消列（ADR-0186）：app 那一格還有照片別列沒認走的段 → 要她看是不是它。不替她取消（看不出是哪一門）
     if (!verdict && !rebooked && next.cancelled && !next.course && at.live && others) {
@@ -1618,7 +1622,8 @@ export function readAbovee(transcripts, ctx) {
   const items = known.map((i) => ((i.kind === 'mismatch' && i.reason === 'course') || (i.kind === 'new' && i.cancelled && !i.course)
     || (i.kind === 'unknown' && i.cancelled)
     ? resolveItem(i, i.customerId, ctx, null, { others: known }) : i));
-  const settled = yieldIv(items, ctx);
+  // 重約那一列沒有認走的那一段，取消那一列拿回來比（`backToCancelled()`）—— 要等 `yieldIv()` 判完才知道
+  const settled = backToCancelled(yieldIv(items, ctx), ctx);
 
   // 照片上有沒有「合併扣課」那一欄（拍兩張時，有一張有就算）
   const hasColumn = (transcripts ?? []).some((t) => (t?.columns ?? []).some((c) => ABOVEE_KEYS[clean(c)] === 'merged'));
@@ -2072,7 +2077,8 @@ function splitIvRows(items, ctx) {
  * 拿得準就是改期，拿不準就講。
  */
 function yieldIv(items, ctx) {
-  const ivRow = (i) => i.kind === 'recorded' && Boolean(i.chargeChange?.ivProductId) && Number.isInteger(i.existing?.slotIndex);
+  // 狀態只提醒的（`bothOpen`、`aboveeNotDone`…）也算：它比的那一段品項不一樣，講的就不是這一列（ADR-0187）
+  const ivRow = (i) => (i.kind === 'recorded' || i.kind === 'mismatch') && Boolean(i.chargeChange?.ivProductId) && Number.isInteger(i.existing?.slotIndex);
   if (!items.some(ivRow)) return items;
   const held = takenSlots(items.filter((i) => !ivRow(i) && i.reason !== 'ivCancelled'), null);
   const sameDay = (a, b) => a.customerId === b.customerId && a.date === b.date && sameWho(a, b);
@@ -2089,6 +2095,29 @@ function yieldIv(items, ctx) {
     return asRecorded(item, { visitId: item.existing.visitId, date: item.existing.date },
       { kind: 'mismatch', reason: 'course', diffs: null, adopt: false, locked: false });
   });
+}
+
+/**
+ * 取消的點滴那一列，以為同格另一種點滴是「取消之後重約」而跳過不比（`rebookedHere()`）—— 重約那一列**最後沒有認走這一段**
+ *（它其實是從別的時間搬來的、或拿不準）的話，這一段就是單純取消了：拿回來比（ADR-0187）。不然腸道照樣算、一句都沒講。
+ * 認走了的（同格換品項）照舊不動 —— 兩列改同一段會把剛換好的取消掉。
+ * 取消那一列認走之後，同一格「做的不一樣」的那一列重看一次：app 那一格是照片別列的了 → 新的（拿得準的交給 `flagMoved()` 改期）。
+ */
+function backToCancelled(items, ctx) {
+  const skipped = (i) => i.kind === 'new' && i.cancelled && i.rebookedIvs?.length && i.customerId && i.rebookedFor === i.customerId;
+  if (!items.some(skipped)) return items;
+  const back = new Map();
+  for (const item of items.filter(skipped)) {
+    const held = holdersOf([...items, ...back.values()], item.key);
+    const again = resolveItem({ ...item, rebookedFor: null, rebookedIvs: null }, item.customerId, ctx, null, { others: items });
+    const key = Number.isInteger(again.existing?.slotIndex) && again.reason !== 'ivCancelled' ? `${again.existing.visitId}:${again.existing.slotIndex}` : null;
+    if (key && !held.has(key)) back.set(item.key, again);
+  }
+  if (!back.size) return items;
+  const list = items.map((i) => back.get(i.key) ?? i);
+  const beside = (i) => i.kind === 'mismatch' && i.reason === 'course'
+    && [...back.values()].some((b) => b.customerId === i.customerId && b.date === i.date && b.startsAt === i.startsAt);
+  return list.map((i) => (beside(i) ? resolveItem(i, i.customerId, ctx, null, { others: list }) : i));
 }
 
 /** 還要她決定記不記的列（新的、認不得人的），而且沒取消、讀得出是哪一天幾點。 */
@@ -2854,6 +2883,12 @@ function checkMoves(items, ctx) {
   const wanted = items.filter((i) => i.move && i.adoptMove);
   if (!wanted.length) return items;
   const notes = new Map();
+  // **這張照片上要取消的先拿掉再驗**（ADR-0187）：腸道取消、護肝搬進那一格時，拿還沒取消的那一份驗會喊「時間重疊」而不先勾 ——
+  // 寫的時候本來就是先套狀態再改期（`photoDayPlan()`）。別人那一天取消的也算（空出診間）
+  const cancels = items.filter((i) => i.statusChange?.to === 'cancelled' && i.adoptStatus);
+  const cancelled = (v) => applyPhotoStatus(v, cancels).visit;
+  const freed = cancels.length
+    ? { ...ctx, visitsBy: Object.fromEntries(Object.entries(ctx.visitsBy ?? {}).map(([id, list]) => [id, (list ?? []).map((v) => (v ? cancelled(v) : v))])) } : ctx;
   for (const visitId of new Set(wanted.map((i) => i.existing.visitId))) {
     const { customerId } = wanted.find((i) => i.existing.visitId === visitId);
     const visit = (ctx.visitsBy?.[customerId] ?? []).find((v) => v?.id === visitId);
@@ -2870,8 +2905,8 @@ function checkMoves(items, ctx) {
       };
       // 扣法勾著的話先套（staging-polish 16）：不然拿舊的時長去驗撞期與重疊
       const charged = applyPhotoCharge(visit, mine, ctx).visit;
-      const { visit: after, blocked, at } = applyPhotoMove(charged, mine, { guard });
-      const check = checkCtxFor(groups, { customerId, date: after.date, visit: after }, ctx);
+      const { visit: after, blocked, at } = applyPhotoMove(cancelled(charged), mine, { guard });
+      const check = checkCtxFor(groups, { customerId, date: after.date, visit: after }, freed);
       const { errors } = validateVisit(after, check);
       // 搬之前就疊著的那一對（身體組成＋體適能＋營養諮詢一起做、整組搬時間）不是改期造成的 —— 不因此不先勾
       const oldOf = new Map(mine.filter((i) => Number.isInteger(at[i.key])).map((i) => [at[i.key], i.existing.slotIndex]));
