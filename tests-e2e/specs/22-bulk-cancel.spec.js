@@ -145,6 +145,36 @@ test('挑兩段取消：確認框列出每一段，存完那兩段暗掉、第�
   await expect(page.locator('[data-slot]')).toContainText('10:00');
 });
 
+// 2026-12-02 staging 代點 Q2：以前逐天算完去重、排在一起，同一張框上「這一段」「這 2 段」「那一天就整個取消了」看不出各是哪一天
+test('跨兩天取消：段數加總講一次、整天取消與還剩幾段都講是哪一天', async ({ app, page }) => {
+  await open(app, page);
+  await pickCustomer(page);
+
+  // 11 號的 9:00（還剩一段）與 18 號那一段（整天）
+  await page.locator('[data-slot]').nth(0).click();
+  await page.locator('[data-slot]').nth(2).click();
+  await expect(page.locator('.bulkbar__count')).toContainText('選了 2 段');
+  await page.locator('[data-go]').click();
+  await expect(app.dialog()).toBeVisible();
+  let said = await app.dialogText();
+  expect(said).toContain('這 2 段會退回去，次數也會還回來');
+  expect(said).toMatch(/\/11\(.\) 剩下的 1 段不受影響/);
+  expect(said).toMatch(/\/18\(.\) 整天取消了 —— 沒有剩下的段/);
+  expect(said).not.toContain('這一段會退回去');
+  expect(said).not.toContain('那一天');
+  await app.cancelDialog();
+
+  // 兩天三段全部
+  await page.locator(`[data-day-all="${D1}"]`).click();
+  await expect(page.locator('.bulkbar__count')).toContainText('選了 3 段');
+  await page.locator('[data-go]').click();
+  await expect(app.dialog()).toBeVisible();
+  said = await app.dialogText();
+  expect(said).toContain('這 3 段會退回去，次數也會還回來');
+  expect(said).toContain('這 2 天都整個取消了 —— 沒有剩下的段');
+  await app.cancelDialog();
+});
+
 test('同一天挑兩段：確認框講的剩餘段數要對', async ({ app, page }) => {
   await open(app, page);
   await pickCustomer(page);

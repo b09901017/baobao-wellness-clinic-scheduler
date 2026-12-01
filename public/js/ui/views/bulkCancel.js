@@ -34,7 +34,7 @@ import { isConfigured } from '../../data/sheetSync.js';
 import {
   cancellableSlots, applyStatus, describeStatus, statusClass, slotStatus,
 } from '../../domain/visits.js';
-import { cancelConsequences, cancelChainLines } from '../../domain/consequences.js';
+import { cancelManyConsequences, cancelChainLines } from '../../domain/consequences.js';
 import { nameHas, isOneTime } from '../../domain/customers.js';
 import { slotName, nameOf, fullNameOf } from '../../domain/naming.js';
 import { monthWeeks, WEEKDAY_HEADERS } from '../../domain/calendar.js';
@@ -607,8 +607,8 @@ async function run() {
     /* 少講幾句，不擋 */
   }
 
-  // 後果那幾句**一個字都不自己寫**：走 `cancelConsequences()`，逐筆算完去重
-  // （同一種只講一次）。那正是「提醒集中派生」要的東西。
+  // 後果那幾句**一個字都不自己寫**：走 `cancelManyConsequences()`（好幾天的收成一份、
+  // 講得出是哪一天的）。那正是「提醒集中派生」要的東西。
   //
   // **那一筆要取消哪幾段一起傳進去。** 只傳第一段的話，「剩下的 N 段」會把
   // 同一批要取消的其他段也算成剩下的 —— 她看到「剩下的 2 段不受影響」，
@@ -617,15 +617,11 @@ async function run() {
   //
   // 試算表那一句也走它：`sheetSyncOn` 進去，`SHEET_LINE` 出來。在這裡自己
   // 寫一次的話，`data/sheetSync.js` 的 QUIET_MS 改了這一頁不會跟著改。
-  const said = new Set();
-  for (const { visit, at } of byVisit.values()) {
-    const lines = cancelConsequences({
-      visit, coursesById, tasks, slotIndex: at, sheetSyncOn: isConfigured(ctx.settings),
-      // 那一天已完成的另一筆（ADR-0083）也算「那一天還剩下的」
-      customerVisits: ctx.visits,
-    });
-    for (const line of lines) said.add(line);
-  }
+  const said = new Set(cancelManyConsequences({
+    cancels: [...byVisit.values()], coursesById, tasks, sheetSyncOn: isConfigured(ctx.settings),
+    // 那一天已完成的另一筆（ADR-0083）也算「那一天還剩下的」
+    customerVisits: ctx.visits,
+  }));
   // 健檢那條鏈（「約二返」、還接在被取消的健檢後面的二返）：**全部套上去之後算一次**（`cancelChainLines()`）
   const first = [...byVisit.values()][0]?.visit;
   for (const line of cancelChainLines({

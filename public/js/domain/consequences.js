@@ -1242,16 +1242,9 @@ export function cancelConsequences({
     // 那時候要講的是整天那一種話，不然她會以為那一天還在。
     const left = all.filter((sl, i) => !picked.has(i) && isLiveSlot(sl)).length;
 
-    // **沒扣額度的段沒有次數可以還**（n返、不算次數的課，ADR-0121）—— 以前一律講會還回來
-    const back = picked.size === 1 ? '這一段會退回去' : `這 ${picked.size} 段會退回去`;
-    const charged = [...picked].filter((i) => all[i]?.entitlementId).length;
-    lines.push(charged ? `${back}，次數也會還回來` : `${back} —— 本來就不扣次數`);
-    // **那一天別筆來訪裡還活著的段也算剩下的**（2026-10-07）：這一筆沒有剩下的段，不代表那一天沒有 ——
-    // 已完成的那一段在另一筆裡。底下 `after` 與任務那幾句照舊只看這一筆（它確實整筆取消了）
-    // 「同一天的別筆」只問 `sameDayState()`（ADR-0083：各寫一份的話遲早有一份漏掉一個狀態）
-    const { open, closed } = sameDayState(customerVisits, visit.customerId, visit.date, { excludeVisitId: visit.id });
-    const elsewhere = [open, ...closed].filter(Boolean).reduce((n, v) => n + liveSlots(v).length, 0);
-    if (left + elsewhere) lines.push(`那一天剩下的 ${left + elsewhere} 段不受影響`);
+    lines.push(refundLine(picked.size, chargedOf(visit, picked)));
+    const remain = left + liveElsewhere(visit, customerVisits);
+    if (remain) lines.push(`那一天剩下的 ${remain} 段不受影響`);
     else lines.push('那一天就整個取消了 —— 沒有剩下的段');
 
     // **會多哪幾張，問真的會長出它們的那一支**（`cancelTasksFor()`，ADR-0070）。
@@ -1276,7 +1269,7 @@ export function cancelConsequences({
     lines.push(...registrationDropLines(after, tasks, coursesById));
     lines.push(...chainSaid([...picked]));
 
-    lines.push('改期不是改日期，是取消後重新排一次');
+    lines.push(RESCHEDULE_LINE);
     if (sheetSyncOn) lines.push(SHEET_LINE);
     return lines;
   }
@@ -1330,13 +1323,115 @@ export function cancelConsequences({
     ? followupBookingLines({ customer, visits: others, chain, coursesById })
     : chainSaid(null)));
 
-  lines.push('改期不是改日期，是取消後重新排一次');
+  lines.push(RESCHEDULE_LINE);
   lines.push(removing
     ? '可以在設定 → 已刪除項目 還原'
     : '取消後不能復原成已確認，但日曆上還看得到它（暗掉的那一列）');
 
   if (sheetSyncOn) lines.push(SHEET_LINE);
   return lines;
+}
+
+/** 取消那幾道共用的最後一句。 */
+const RESCHEDULE_LINE = '改期不是改日期，是取消後重新排一次';
+
+/** 這幾段會退回去。**沒扣額度的段沒有次數可以還**（n返、不算次數的課，ADR-0121）—— 以前一律講會還回來 */
+function refundLine(n, charged) {
+  const back = n === 1 ? '這一段會退回去' : `這 ${n} 段會退回去`;
+  return charged ? `${back}，次數也會還回來` : `${back} —— 本來就不扣次數`;
+}
+
+const chargedOf = (visit, picked) => [...picked].filter((i) => visit?.slots?.[i]?.entitlementId).length;
+
+/**
+ * **那一天別筆來訪裡還活著的段也算剩下的**（2026-10-07）：這一筆沒有剩下的段，不代表那一天沒有 —— 已完成的那一段在另一筆裡。
+ * 「同一天的別筆」只問 `sameDayState()`（ADR-0083：各寫一份的話遲早有一份漏掉一個狀態）。
+ * `skip`：同一批也要取消的別筆（它們剩幾段由它們自己算）
+ */
+function liveElsewhere(visit, customerVisits, skip = new Set()) {
+  const { open, closed } = sameDayState(
+    (customerVisits ?? []).filter((v) => v.id === visit.id || !skip.has(v.id)),
+    visit.customerId, visit.date, { excludeVisitId: visit.id },
+  );
+  return [open, ...closed].filter(Boolean).reduce((n, v) => n + liveSlots(v).length, 0);
+}
+
+/**
+ * **一次取消好幾天**會發生什麼：批次取消、「確認時間」抽屜全部按 ✗。
+ *
+ * 以前兩個入口各自逐天叫 `cancelConsequences()` 再去重，於是一張框上同時寫「這一段會退回去」「這 2 段會退回去」
+ * 「那一天就整個取消了」「那一天剩下的 1 段不受影響」—— 每一句都對，但看不出各是哪一天（2026-12-02 staging 代點）。
+ *
+ * - 段數加總講一次；剩幾段講是哪一天（同一天的兩筆算一天）
+ * - 待辦那幾句：每一天都一樣的講一次、不標日期；只有某幾天的標那幾天
+ * - 只有一筆就是 `cancelConsequences()` 那一份，一個字都不差
+ * - 健檢那條鏈不在這裡：呼叫端全部套上去之後叫一次 `cancelChainLines()`
+ *
+ * @param {object} o
+ * @param {{visit: object, at: number[]}[]} o.cancels 哪一筆的哪幾段（原本的索引，至少一段）
+ * @param {object[]} [o.tasks] 那幾筆身上的任務，攤成一份就好（各筆只拿自己的）
+ * @returns {string[]}
+ */
+export function cancelManyConsequences({ cancels: given = [], coursesById = {}, tasks = [], sheetSyncOn = false, customerVisits = [] }) {
+  // 不存在的段當它不存在（同 `cancelConsequences()`）；一段都不剩的那一筆不算
+  const cancels = given.map(({ visit, at }) => ({ visit, at: [...new Set(at ?? [])].filter((i) => visit?.slots?.[i]) }))
+    .filter((c) => c.at.length);
+  const each = ({ visit, at }, on) => cancelConsequences({ visit, slotIndex: at, coursesById, tasks, sheetSyncOn: on, customerVisits });
+  if (cancels.length <= 1) return cancels.flatMap((c) => each(c, sheetSyncOn));
+
+  const ids = new Set(cancels.map((c) => c.visit.id));
+  const days = [...new Set(cancels.map((c) => c.visit.date))].sort();
+  const say = (list) => [...list].sort().map(shortDate).join('、');
+  let n = 0;
+  let charged = 0;
+  const remain = new Map(days.map((d) => [d, 0]));
+  for (const { visit, at } of cancels) {
+    const picked = new Set(at);
+    n += picked.size;
+    charged += chargedOf(visit, picked);
+    remain.set(visit.date, remain.get(visit.date) + (visit.slots ?? []).filter((sl, i) => !picked.has(i) && isLiveSlot(sl)).length);
+  }
+  // 同一批之外的別筆一天只加一次（同一天的兩筆都在這一批裡時，各加一次會多算）
+  for (const d of days) {
+    const one = cancels.find((c) => c.visit.date === d).visit;
+    remain.set(d, remain.get(d) + liveElsewhere(one, customerVisits, ids));
+  }
+
+  const lines = [refundLine(n, charged)];
+  const gone = days.filter((d) => !remain.get(d));
+  if (gone.length === days.length) lines.push(days.length === 1 ? '那一天就整個取消了 —— 沒有剩下的段' : `這 ${days.length} 天都整個取消了 —— 沒有剩下的段`);
+  else if (gone.length) lines.push(`${say(gone)} 整天取消了 —— 沒有剩下的段`);
+  for (const d of days) if (remain.get(d)) lines.push(`${shortDate(d)} 剩下的 ${remain.get(d)} 段不受影響`);
+
+  // 待辦那幾句：拿掉每一筆開頭那兩句（段數、剩幾段）與結尾那一句，剩下的照「哪幾天講了它」收
+  const rest = new Map();
+  for (const c of cancels) {
+    for (const line of each(c, false).slice(2).filter((l) => l !== RESCHEDULE_LINE)) {
+      if (!rest.has(line)) rest.set(line, new Set());
+      rest.get(line).add(c.visit.date);
+    }
+  }
+  for (const [line, on] of rest) lines.push(on.size === days.length ? line : `${say(on)}：${line}`);
+
+  lines.push(RESCHEDULE_LINE);
+  if (sheetSyncOn) lines.push(SHEET_LINE);
+  return lines;
+}
+
+/**
+ * 勾完成「約二返」、但還沒看到那一場預約時，叫她先去哪裡記（`home.js` 的 `markDone()`）。
+ *
+ * 一次性那一串不在壓表上（`followupGoesToCalendar()`）—— 叫她去壓表是死路，跟那一列的按鈕一樣講「去日曆排」。
+ *
+ * @param {object[]} unbooked 還沒看到預約的那幾張
+ * @param {Set<string>} toCalendar 其中去日曆排的那幾張的 id（`labelGuestBookings()` 問出來的）
+ */
+export function unbookedNextLine(unbooked = [], toCalendar = new Set()) {
+  const guests = unbooked.filter((t) => toCalendar.has(t.id));
+  if (!guests.length) return '如果只是還沒回來記，先去壓表比較安全';
+  if (guests.length === unbooked.length) return '如果只是還沒回來記，先去日曆排比較安全';
+  const names = [...new Set(guests.map((t) => t.customerName ?? '（沒有名字）'))];
+  return `如果只是還沒回來記，先去壓表比較安全（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''} 去日曆排）`;
 }
 
 /**

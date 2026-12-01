@@ -176,6 +176,22 @@ test('B5 一次性客人的「約二返」→ 那一顆是「去日曆排」→ 
   await expect(page.locator('.drawer')).toContainText('客戶A');
 });
 
+// 2026-12-02 staging 代點 Q1：按鈕寫「去日曆排」，勾完成那一道卻叫她先去壓表 —— 壓表上找不到他
+test('B5a 一次性客人的「約二返」還沒約就勾完成 → 那一道講「先去日曆排」，跟那一列的按鈕同一句', async ({ app, page }) => {
+  await app.seed([
+    ...masterDocs(), ...guestWithExam(),
+    task({ id: 't-g-book', customerId: 'cust-g', customerName: '客戶A', kind: '約二返', dueDate: DAY, visitId: 'v-g-exam' }),
+  ]);
+  await app.signIn('/todo/today');
+  await expect(page.locator('[data-book-followup="t-g-book"]')).toHaveText('去日曆排');
+  await expect(page.locator('[data-booked="t-g-book"]')).toBeVisible();
+  await page.locator('[data-task="t-g-book"]').check();
+  await page.locator('[data-mark]').click();
+  await expect(app.dialog()).toContainText('如果只是還沒回來記，先去日曆排比較安全');
+  await expect(app.dialog()).not.toContainText('壓表');
+  await app.cancelDialog();
+});
+
 // 段五審查 R3：轉成我的客戶、還沒加購的人壓表那一批沒有他 ——「去壓表」是死路
 test('B5b 轉成我的客戶（還沒加購）、一次性那一次健檢的「約二返」→ 照樣「去日曆排」→ 日曆新增有「二返（一次性那一次）」', async ({ app, page }) => {
   await app.seed([
