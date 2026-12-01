@@ -117,3 +117,13 @@ P3（同一時間第二門課記不進去）、P4（按了「健檢不是我排�
 - 分支 `claude/abovee-review-four`（從 develop `5982ef08`），四條各一個 commit（第 2 條是其餘三條的底，先做），ADR-0187。`public/` 是 v335。
 - 先想的情境表在 `issues/06-review-four.md`；測試四支：`abovee-family-other-comer`、`abovee-family-own-first`、`abovee-family-two-rows`、`abovee-cancel-and-move-in`。
 - 看過、刻意不做的：被扣那一位身上已經有他那一段、他自己名下也忘了取消 —— 靠「app 有、照片上沒有」列出來。
+
+## 12/1 深夜 段 D：11 月匯進正式站、上 main
+
+- **PR #245 合進 develop（`fafb9403`）、PR #246 合進 main（`33da27f7`、v336）**，正式站部署好；正式的拍照 Function 也部署了（#243 的提示詞）。
+- **11 月匯入**：正式站唯讀快照 → 模擬器走 app 自己的確認層（抄本照天分批，不叫 Gemini）→ staging 先寫、對帳 → 她說「可以，寫進正式站」→ 308 份（備份 → 試跑 → 寫 → 整份讀回，只動那 308 份）。腳本與快照在 `.local/references/月底對帳/匯入-2026-12-01/`。
+- **對帳**：正式站 11 月要處理 0（答過 2）Abovee 89／app 88／試算表 88；10 月 0（答過 2）99／98／98。
+- **重查**：另寫一套算法把 175 列逐列對正式站，全對上；她給的新 `.ics`（12/1）也對得上；`.ics` 裡 12/2 以後 app 沒有的 6 筆備註她說可以，寫了。
+- **模擬器推真的試算表**：演練時很可能推過她正式的那一份（issue 07，已修）。她要打開正式 app 讓它推一次蓋回來。
+- 等她的（都在記憶的 backlog）：三位要不要建、11/11 健檢時間、12/16 二返的醫師、新的 `.xlsx`。
+- staging 代點（#245、#243 與還沒點的清單）：另一個 session，報告在 `.scratch/staging-browser-test-2026-12-01/`。

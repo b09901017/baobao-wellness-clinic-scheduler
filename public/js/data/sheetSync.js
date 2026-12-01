@@ -16,9 +16,10 @@ import * as repo from './repo.js';
 import * as auditData from './audit.js';
 import { syncBundle } from '../domain/sheetReport.js';
 import { todayISO } from '../domain/dates.js';
+import { ENV } from '../firebase-config.js';
 import { IncompleteReadError, readsIncomplete, readSource } from '../domain/incompleteRead.js';
 import {
-  retryDelay, wantsRetry, keepsPending, dataAtOf, pushBody,
+  retryDelay, wantsRetry, keepsPending, dataAtOf, pushBody, pushableUrl, SHEET_BLOCKED_SAY,
 } from '../domain/sheetPushTiming.js';
 
 /**
@@ -100,9 +101,19 @@ function noteFailure(error, { partial = false } = {}) {
   return { ok: false, error };
 }
 
-/** 設定齊了才算開著。網址或密鑰少一個都推不出去。 */
+/**
+ * 設定齊了才算開著。網址或密鑰少一個都推不出去。
+ * **本機模擬器填的是真的網址也算沒開**（`pushableUrl()`）：確認框不會講「十秒後自動同步」，也真的不會推。
+ */
 export function isConfigured(settings) {
-  return Boolean(settings?.sheetSync?.url && settings?.sheetSync?.token);
+  const { url, token } = settings?.sheetSync ?? {};
+  return Boolean(url && token) && pushableUrl({ env: ENV, url });
+}
+
+/** 兩格都填了、但這個環境不推（本機模擬器填著真的網址）。設定頁那一張卡講清楚用的。 */
+export function isBlocked(settings) {
+  const { url, token } = settings?.sheetSync ?? {};
+  return Boolean(url && token) && !isConfigured(settings);
 }
 
 /** 讀到的不是全部時那一句（設定頁那張卡印它）。不是「失敗」：資料好好的在 app 裡，這一趟只是先不推。 */
@@ -188,7 +199,7 @@ export function push({ force = false } = {}) {
 async function run(packedAt, { force = false } = {}) {
   const settings = await config.getSettings();
   // 「沒有開」不是失敗，不留失敗痕跡 —— 那張卡本來就會說它沒開。
-  if (!isConfigured(settings)) return { ok: false, off: true, error: '還沒設定試算表的網址與密鑰' };
+  if (!isConfigured(settings)) return { ok: false, off: true, error: isBlocked(settings) ? SHEET_BLOCKED_SAY : '還沒設定試算表的網址與密鑰' };
 
   const { url, token } = settings.sheetSync;
   let built;

@@ -1,7 +1,33 @@
-// 試算表自動推送「什麼時候再推」的規則（`.scratch/sheet-push-gaps/issues/01`）。
+// 試算表自動推送「什麼時候再推」「推不推得到那個網址」的規則（`.scratch/sheet-push-gaps/issues/01`）。
 //
 // 純的：`data/sheetSync.js` 一路 import 到 firebase 的 CDN 網址，node 裡跑不起來，規則放這裡才測得到。
-// 那一支只管計時器與事件，這裡只回答「要不要排、排多久」。
+// 那一支只管計時器與事件，這裡只回答「要不要排、排多久」與「這個環境推不推得到」。
+
+/** 保留給測試、外面永遠連不到的網域（RFC 2606／6761）。E2E 用的就是這幾種。 */
+const TEST_HOST = /(?:^|\.)(?:localhost|test|invalid|example)$/;
+
+/**
+ * 這個環境推不推得到這個網址。**本機模擬器只推得到假的**（本機、保留給測試的網域）。
+ *
+ * 正式站的快照與備份帶著真的試算表網址與密鑰，載進模擬器之後 app 一打開就推過去 ——
+ * 2026-12-01 很可能推過她正式的那一份，而且模擬器的稽核比較新，`.gs` 之後把正式站自己的推送當成舊的不畫（ADR-0174）。
+ * 只看 hostname，不看整串字：路徑、參數、`user@` 裡寫什麼都不算。
+ *
+ * @param {{env: 'emulator'|'staging'|'prod', url: string|null|undefined}} o
+ */
+export function pushableUrl({ env, url }) {
+  if (env !== 'emulator') return true;
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === '127.0.0.1' || host === '[::1]' || TEST_HOST.test(host);
+}
+
+/** 網址與密鑰都填了、但這個環境不推的時候，設定頁那一張卡講的那一句。 */
+export const SHEET_BLOCKED_SAY = '本機模擬器不推真的試算表（只推得到本機與測試用的網址）。';
 
 /**
  * 推失敗之後隔多久再試：1 分、5 分、15 分，之後停 —— 等下一次寫入、回到 app、網路回來或打開 app。

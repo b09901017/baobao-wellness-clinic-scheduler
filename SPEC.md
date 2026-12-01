@@ -339,7 +339,7 @@ ILIB 要的是治療室，其餘三台要物理治療師 —— 而「要指派�
 app 是唯一真相來源。試算表降級成報表。兩條路都在 `#/settings/report`，排版與次數都在 `domain/sheetReport.js`：
 
 - **手動**：app 產生與現行格式同構的表（**一位客戶一張，沒有總表**），她複製或下載後貼回試算表。
-- **自動**：app 寫入成功後把整份報表推給試算表的 Apps Script，由它排版並上鎖。實作在 `sheets/readonly-report.gs`。
+- **自動**：app 寫入成功後把整份報表推給試算表的 Apps Script，由它排版並上鎖。實作在 `sheets/readonly-report.gs`。**本機模擬器不推真的試算表**（只推得到本機與保留給測試的網址，`sheetPushTiming.js` 的 `pushableUrl()`）。
 
 日期欄不是一個勾，是四種符號（`○` 待確認、`△` 已確認、`✓` 已完成、`✗` 未到），
 TODO / FINISHED 兩塊由 app 填、她不用回來勾，二返寫在那次健檢被勾起來的那一欄底下 ——

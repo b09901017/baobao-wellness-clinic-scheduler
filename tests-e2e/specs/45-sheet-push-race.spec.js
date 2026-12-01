@@ -11,6 +11,8 @@ import { test, expect } from '../fixtures/app.js';
 import { masterDocs, customer, entitlement, visit, slot, TODAY } from '../fixtures/data.js';
 
 const URL = 'https://script.example.test/exec';
+/** 樣子跟真的一樣、不存在的那一種：模擬器一個都不准送（issue 07） */
+const REAL_LIKE = 'https://script.google.com/macros/s/e2e-not-a-real-deployment/exec';
 
 const inbody = (id, customerId, customerName, startsAt) => visit({
   id, customerId, customerName, date: TODAY,
@@ -148,4 +150,28 @@ test('P3 推失敗之後網路回來 → 10 秒內再推', async ({ app, page })
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect.poll(() => bodies.length, { timeout: 20_000, message: '網路回來之後 10 秒內再推' }).toBe(2);
   await expect.poll(() => dirty(page)).toBeNull();
+});
+
+// 模擬器不推真的試算表（`.scratch/abovee-mail-replay-2026-12-01/issues/07`）：正式站的快照與備份帶著真的網址與密鑰，
+// 載進模擬器之後 app 一打開 10 秒就推過去。規則在 `tests/sheet-push-target.test.js`，這裡問的是 app 真的沒送
+test('P5 模擬器裡填著真的試算表網址：推了也不送、設定頁講為什麼、那兩顆按不下去', async ({ app, page }) => {
+  const sent = [];
+  await page.route('https://script.google.com/**', async (route) => { sent.push(route.request().url()); await route.abort(); });
+  await app.seed([
+    ...masterDocs({ sheetSync: { url: REAL_LIKE, token: 'e2e-token' } }),
+    ...person('cust-a', '客戶A'),
+    inbody('v-a', 'cust-a', '客戶A', '09:00'),
+  ]);
+  await app.signIn('/settings/report');
+
+  const card = page.locator('section.card', { hasText: '自動同步到試算表' });
+  await expect(card).toContainText('沒有開');
+  await expect(card).toContainText('本機模擬器不推真的試算表');
+  await expect(page.locator('[data-sync-now]')).toBeDisabled();
+  await expect(page.locator('[data-sync-redraw]')).toBeDisabled();
+
+  const out = await page.evaluate(() => import('/js/data/sheetSync.js').then((m) => m.push()));
+  expect(out).toMatchObject({ ok: false, off: true });
+  expect(sent, '一個請求都沒有送出去').toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('sheetSync.lastError')), '不是失敗，不留痕跡').toBeNull();
 });
