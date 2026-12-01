@@ -1,6 +1,6 @@
 # CRLF 讓「掃原始碼」的單元測試在 Windows 上假紅
 
-Status: todo
+Status: done（`d0e253d8`：`.gitattributes` 的 `* text=auto eol=lf`；2026-12-02 對過，工作目錄是 LF）
 來源：使用者，2026-09-09（跑 PR #84 的驗收時發現 `npm test` 有一支紅）
 動工前先讀：`.gitattributes`、`tests/slot-note.test.js`
 

@@ -2,10 +2,10 @@
 
 日期：2026-10-06
 狀態：已接受
-推翻：[ADR-0094](./0094-a-room-holds-more-than-one.md) 拿點滴8 當「一間裝得下兩位」的那個例子、
+推翻：[ADR-0094](./0094-a-room-holds-how-many.md) 拿點滴8 當「一間裝得下兩位」的那個例子、
 [ADR-0124](./0124-treatment-room-7-is-back.md) 的「治6、休息室1 等她第一次用到再自己加」、她 2026-09-16 那一句「都寫 .8」。
 延伸：[ADR-0079](./0079-the-equipment-decides-who-and-the-rooms-have-no-four.md)（**沒有床位這一層 —— 照舊成立**）、
-[ADR-0056](./0056-a-visit-is-edited-in-one-place.md)（改得動來訪的地方：資料健檢多一條窄路）、
+[ADR-0056](./0056-only-the-calendar-can-change-a-visit.md)（改得動來訪的地方：資料健檢多一條窄路）、
 [ADR-0125](./0125-the-health-check-does-not-build-a-twin.md)（她自己建了同名的不再建）。舊的一個字都不改。
 
 ## 背景

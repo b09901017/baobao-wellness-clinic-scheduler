@@ -1,6 +1,6 @@
 # 常見問題與邊界測試清單還在講已經拿掉的畫面
 
-Status: open（2026-11-04 只記錄）
+Status: done（PR #226，2026-11-07；兩份文件已照現在的畫面，2026-12-02 對過）
 來源：`../REPORT.md` #5、#6
 動工前先讀：`docs/常見問題.md:1030-1046`、`docs/邊界測試清單.md:350-403`、`public/js/ui/views/calendar.js` 的 `visitQuickActions()`、
 ADR-0089、0097、0111；CLAUDE.md「一筆來訪的讀取卡片要畫哪幾段」那一列（「這一天還有另外 N 段」與「共 N 段」都不要）

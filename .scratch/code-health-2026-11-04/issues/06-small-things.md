@@ -1,6 +1,6 @@
 # 小事：部署順序、規則註解、小腳本的日期、備份沒有 config/ai
 
-Status: open（2026-11-04 只記錄，順手修就好）
+Status: done（PR #226，2026-11-07：部署先推規則與索引、rules 註解、台灣日期、備份帶 `config/ai`；2026-12-02 對過）
 來源：`../REPORT.md` 三、五
 Blocked by: —
 

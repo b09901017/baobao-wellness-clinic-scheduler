@@ -1,6 +1,6 @@
 # 手機的返回鍵要做她以為它會做的事
 
-Status: todo
+Status: done（`issues/` 全部 done；2026-12-02 整理時對過）
 來源：使用者，2026-08-24
 動工前先讀：`ui/router.js`、`ui/components/sheet.js`、`ui/components/card.js`、
 `docs/adr/0018`、`0020`、`0021`
