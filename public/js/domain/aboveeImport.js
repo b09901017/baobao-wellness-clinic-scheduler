@@ -1033,6 +1033,12 @@ export function familySay(item) {
  * 狀態的字走 `shortStatus()`（跟日曆同一組），Abovee 那一側照原字印。
  */
 export function mismatchSay(item) {
+  const said = mismatchBaseSay(item);
+  // 扣法、點滴品項也不一樣（ADR-0154、0186）：同「已經記了」那一列（`recordedSay()`）—— 已完成鎖著的那一種只有這裡講得到
+  return item?.kind === 'mismatch' && item.chargeChange ? `${said}${chargeSay(item)}` : said;
+}
+
+function mismatchBaseSay(item) {
   const app = item?.appStatus ? shortStatus(item.appStatus) : '';
   const photo = `Abovee 上是「${item?.statusText || '？'}」`;
   switch (item?.reason) {

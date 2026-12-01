@@ -615,7 +615,7 @@ export function openAboveeConfirm({ photos, release, ctx: given, onFinish, onOpe
         ${/* 認得、但不是一字不差（ADR-0128） */''}
         ${near && !savedKeys.has(item.key) ? `<p class="abl-row__hint abl-row__hint--near">${esc(near)}</p>` : ''}
         ${/* 中途發現 12：狀態對不上（只提醒）、治療師／診間照 Abovee 改的那一段 —— 留在要你看，這一行講治療師那一件在哪裡勾 */''}
-        ${item.kind === 'mismatch' && offersChange(item) && !open && !savedKeys.has(item.key)
+        ${item.kind === 'mismatch' && offersChange(item) && item.diffs?.length && !open && !savedKeys.has(item.key)
           ? `<p class="abl-row__hint">${esc(item.diffs.map((d) => diffSay(d, ctx.master)).join('；'))} —— ${item.adopt
             ? '照 Abovee 改（勾在「發現問題」那一頁最上面「要改的」那一塊）' : '「發現問題」那一頁最上面「要改的」那一塊沒勾，不改'}</p>` : ''}
         ${item.kind === 'recorded' && item.diffs?.length && item.locked && !open

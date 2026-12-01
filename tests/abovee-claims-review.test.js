@@ -232,6 +232,27 @@ describe('13. 猜的課程不替她改狀態、改期', () => {
   });
 });
 
+describe('對不上的列同時品項不一樣（E2E 102 抓到：畫面讀空的 diffs 會當掉）', () => {
+  test('兩邊都還沒結案＋品項換了：對不上照舊、品項那一件照樣列在要改的；那一句也講品項', () => {
+    const c = ctx([drip('gut', '09:30', '11:00')], { today: '2026-11-25' });
+    const [item] = day([prow('09:30 - 11:00', '護肝排毒')], c);
+    assert.deepEqual([item.kind, item.reason, item.chargeChange?.to, item.diffs ?? null], ['mismatch', 'bothOpen', 'iv', null]);
+    assert.equal(changeLines([item], photoDayPlan([item], c), c).lines.length, 1);
+    assert.match(mismatchSay(item), /護肝排毒/);
+  });
+  test('app 已完成、照片還沒：品項那一件鎖著，那一句講得到', () => {
+    const c = ctx([drip('gut', '09:30', '11:00', { status: 'done' })], { today: '2026-11-25' });
+    const [item] = day([prow('09:30 - 11:00', '護肝排毒')], c);
+    assert.equal(item.chargeLocked, true);
+    assert.match(mismatchSay(item), /已完成的鎖著/);
+  });
+  test('畫面那一行先確定有 diffs 才讀', async () => {
+    const { readFileSync } = await import('node:fs');
+    const ui = readFileSync(new URL('../public/js/ui/components/aboveeConfirm.js', import.meta.url), 'utf8');
+    assert.match(ui, /item\.kind === 'mismatch' && offersChange\(item\) && item\.diffs\?\.length/);
+  });
+});
+
 describe('小的', () => {
   test('沒時間的舊段：整張先配同品項；護肝先、腸道後 → 腸道認腸道，護肝是新的', () => {
     const c = ctx([drip('gut', null, null)]);
