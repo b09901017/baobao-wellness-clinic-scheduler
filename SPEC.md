@@ -2063,7 +2063,8 @@ serviceAccountKey.json
   一行一件事、預設勾、括號寫次數變多少；已完成、未到取消、二返簽不成只提醒；日子過了還沒結案的收起來；照片上放掉的段「取消 Abovee」一出生就勾好；
   確認框的次數加起來＝存完之後額度前後的差：[ADR-0149](docs/adr/0149-the-abovee-photo-status-is-what-gets-recorded.md)
 - 拍 Abovee 跟 app 那一格比的是**同一門課、同一種點滴、同一個人**的段（2026-12-01）：點滴品項換了照照片改、換扣對的那一包；改了時間而原時段又排了別的認得出改期；
-  同一個人同一個時間的第二門課記得進去；家人的扣課後來才補的只提醒；課程黏了備註也認得；拿不準的不先勾：[ADR-0186](docs/adr/0186-abovee-rows-claim-the-same-course-product-and-person.md)
+  同一個人同一個時間的第二門課記得進去；家人的扣課後來才補的只提醒；課程黏了備註也認得；拿不準的不先勾：[ADR-0186](docs/adr/0186-abovee-rows-claim-the-same-course-product-and-person.md)；
+  分得出是哪一位家人、app 一段只給一位：[ADR-0187](docs/adr/0187-abovee-tells-family-members-apart.md)
 - 不是她客人的人（一次性員工券那種）也記得進來：一份不在任何名單上的客戶文件＋段標一次性、健檢那一串算的時候替他生一對只在記憶體裡的額度；
   日曆新增與拍 Abovee（「app 裡沒有」那一列「記成一次性客人」，她按了才建）兩個入口，壓表不做；轉成我的客戶之後以前的段照舊算一次性：
   [ADR-0172](docs/adr/0172-a-one-time-guest-is-a-customer-off-every-list.md)

@@ -66,8 +66,9 @@
 | [0160](./0160-chart-number-is-a-field.md) 病歷號是一格，照樣在備註那一段；客戶清單卡片照她的順序畫前四個 | 「病歷號接在 LINE 後面」—— 病歷號最前面 | [0163](./0163-notes-default-order-chart-number-first-phone-last.md) |
 | [0175](./0175-sheet-layout-frozen-counts-and-cell-notes.md) 試算表的版面：前五欄凍結、器材與記一句不再多一列、療程照做最多的排、備註上色 | 第 1 點（前五欄凍結、合併停在第五欄以內、數字四欄淡灰＋粗線）與第 5 點的「抬頭只寫號碼」—— 欄不凍結、整頁寬、四欄全白＋窄空白欄、號碼接在名字後面 | [0176](./0176-sheet-layout-no-frozen-columns-and-a-blank-spacer.md) |
 | [0176](./0176-sheet-layout-no-frozen-columns-and-a-blank-spacer.md) 試算表的版面第四輪：欄不凍結、上下那幾塊整頁寬、數字四欄全白＋一條窄空白欄 | 第 1 點的「列照舊凍結到矩陣表頭（第 5 列）」—— 列也不凍結 | [0178](./0178-sheet-nothing-frozen.md) |
+| [0184](./0184-abovee-family-row-charges-the-payer-by-number.md) 拍 Abovee 的家人那一列照「實際扣課病歷號」認 | 第 6 點「誰來的有沒有字一樣就好，不比字」—— 分得出是哪一位家人 | [0187](./0187-abovee-tells-family-members-apart.md) |
 
-## 全部（173 支）
+## 全部（187 支）
 
 | ADR | 決定 | 日期 | 現在 |
 |---|---|---|---|
@@ -254,6 +255,7 @@
 | [0181](./0181-keyboard-resizes-the-layout.md) | 鍵盤跳出來時版面跟著縮（`interactive-widget=resizes-content`），打字時收起底部導覽列 | 2026-11-06 | 現行 |
 | [0182](./0182-camera-stays-black-with-the-system-camera-below.md) | 拍照畫面出不來就照舊黑著、不換頁（底下那排照樣按得到系統相機）；快門不拍黑的 | 2026-11-08 | 現行 |
 | [0183](./0183-family-member-uses-a-customers-entitlement.md) | 家人用這位客戶的額度：那一段記在被扣的那一位身上，多寫「誰來的」（`slot.attendee`）；誰來的不一樣不算時間重疊，撞期照講 | 2026-11-09 | 現行 |
-| [0184](./0184-abovee-family-row-charges-the-payer-by-number.md) | 拍 Abovee 的家人那一列：照「實際扣課病歷號」認被扣的那一位（候選剛好一位，ADR-0103 的例外）、記在她身上、自動填誰來的；比對「已經記了」要誰來的一樣 | 2026-11-09 | 現行 |
+| [0184](./0184-abovee-family-row-charges-the-payer-by-number.md) | 拍 Abovee 的家人那一列：照「實際扣課病歷號」認被扣的那一位（候選剛好一位，ADR-0103 的例外）、記在她身上、自動填誰來的；比對「已經記了」要誰來的一樣 | 2026-11-09 | 部分被推翻 → ADR-0187（誰來的不比字） |
 | [0185](./0185-abovee-merge-follows-entitlement-minutes.md) | 拍 Abovee 的合併扣課照額度的分鐘（＝兩列加起來就合成一段、勾了卻是單列的分鐘就拆兩段），跟勾不一樣講一句（沒有那一欄照分鐘合的也講）；一列幾分鐘取課程字與起訖較小的 | 2026-11-09 | 現行 |
 | [0186](./0186-abovee-rows-claim-the-same-course-product-and-person.md) | 拍 Abovee 跟 app 那一格比的是同一門課、同一個品項、同一個人的段；拿不準的不先勾 | 2026-12-01 | 現行 |
+| [0187](./0187-abovee-tells-family-members-apart.md) | 拍 Abovee 分得出是哪一位家人（同一位／不是同一位／看不出來）、app 一段只給一位；看不出來的不拿照片去改那一段；取消的點滴跟得上 | 2026-12-01 | 現行 |
