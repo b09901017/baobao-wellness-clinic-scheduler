@@ -73,6 +73,22 @@ function reconcile(days, rows) {
   }
 }
 
+/** 同 `reconcile()`，快照先改過（加額度、加別的課） */
+function reconcileWith(change, rows) {
+  const dir = mkdtempSync(join(tmpdir(), 'mer-'));
+  try {
+    const snap = snapshot(CLEAN);
+    change(snap);
+    writeFileSync(join(dir, 's.json'), JSON.stringify(snap));
+    writeFileSync(join(dir, 'a.json'), JSON.stringify(abovee(rows)));
+    execFileSync(process.execPath, [SCRIPT, '--abovee', join(dir, 'a.json'), '--snapshot', join(dir, 's.json'),
+      '--month', '2026-10', '--today', '2026-11-02', '--out', join(dir, 'r.json')], { stdio: 'pipe' });
+    return JSON.parse(readFileSync(join(dir, 'r.json'), 'utf8'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const types = (r) => r.issues.map((i) => `${i.date?.slice(5) ?? ''} ${i.type}`);
 const CLEAN = { 'c-wang': { '2026-10-02': 'done', '2026-10-09': 'done', '2026-10-16': 'done' } };
 const THREE = [['10-02', '王小明', '課程完成'], ['10-09', '王小明', '課程完成'], ['10-16', '王小明', '課程完成']];
@@ -377,6 +393,34 @@ describe('月底對帳：她 2026-11-04 定的那幾塊', () => {
     data.meta.duplicates = twin ? [{ shot: 'b.png', sameAs: 'a.png' }] : [];
     return data;
   }
+
+  test('abovee-mail-replay/01：點滴品項跟 Abovee 不一樣 → 一件「扣法不一樣」，Abovee 那一次算在換過去的那一包', () => {
+    const r = reconcileWith((snap) => {
+      const [gut, liver] = ['iv-gut', 'iv-liver'].map((iv) => ({
+        id: `c-wang-${iv}`, parentId: 'c-wang', type: 'single', label: iv, courseId: 'course-iv-drip', ivProductId: iv, totalQty: 10,
+        doneCount: iv === 'iv-gut' ? 1 : 0, bookedCount: 0,
+      }));
+      snap.entitlements.push(gut, liver);
+      snap.visits.push({
+        id: 'v-iv', customerId: 'c-wang', customerName: '王小明', date: '2026-10-20', status: 'done',
+        slots: [{ entitlementId: gut.id, courseId: 'course-iv-drip', ivProductId: 'iv-gut', startsAt: '10:00', endsAt: '11:30', status: 'done' }],
+      });
+    }, [...THREE, ['10-20', '王小明', '課程完成', { course: '護肝排毒' }]]);
+    const row = r.issues.find((i) => i.date === '2026-10-20');
+    assert.equal(row.type, 'charge');
+    assert.match(row.say, /護肝排毒.*腸道修復/);
+    const wang = r.people.find((x) => x.name === '王小明');
+    assert.equal(wang.ok, false, 'Abovee 扣護肝、app 扣腸道');
+  });
+
+  test('abovee-mail-replay/03：家人的扣課後來才補（app 記在來的那一位自己身上）→ 一件要處理的，Abovee 那一次算在被扣的那一位', () => {
+    const r = reconcile({ ...CLEAN, 'c-a': {}, 'c-wang': { ...CLEAN['c-wang'], '2026-10-20': 'done' } },
+      [...THREE, ['10-20', '王小明', '課程完成', { actualChartNo: CHART.客戶甲, relation: '夫妻' }]]);
+    const row = r.issues.find((i) => i.date === '2026-10-20' && i.abovee);
+    assert.match(row.say, /記在來的那一位自己身上/);
+    const a = r.people.find((x) => x.name === '客戶甲');
+    assert.equal(a.ok, false, 'Abovee 扣客戶甲一次、app 沒有');
+  });
 
   test('同一頁截了兩次、下一頁沒截到：那一段 app 的不喊「Abovee 找不到」，收進「可能少截」，那幾天不算次數', () => {
     const r = runRaw(recount(snapshot({ 'c-wang': { ...CLEAN['c-wang'], '2026-10-12': 'done' } })), paged({ twin: true }));
