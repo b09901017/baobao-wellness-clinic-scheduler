@@ -17,7 +17,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
 const D = (f) => import(pathToFileURL(resolve(REPO, 'public/js/domain', f)).href);
 
-const { readAbovee, absentFromPhoto, statusFromAbovee, mergedMark, aboveeEnd } = await D('aboveeImport.js');
+const { readAbovee, absentFromPhoto, statusFromAbovee, mergedMark, aboveeEnd, sameWho } = await D('aboveeImport.js');
 const { counts, slotOutcome, isProduct } = await D('entitlements.js');
 const { syncBundle } = await D('sheetReport.js');
 const { slotStatus, isActive, isLiveSlot, markFor } = await D('visits.js');
@@ -355,8 +355,8 @@ function coveringSlot(item) {
   if (start == null) return null;
   for (const other of items) {
     if (other === item || other.customerId !== item.customerId || other.date !== item.date || other.kind !== 'recorded' || other.photoStatus !== 'done') continue;
-    // 家人那一列不是本人那一段的後一半（誰來的有沒有字要一樣，family-merge-round 04）
-    if (Boolean(other.attendee) !== Boolean(item.attendee)) continue;
+    // 家人那一列不是本人那一段的後一半、兩位家人也各是各的（`sameWho()`，family-merge-round 04、ADR-0187）
+    if (!sameWho(other, item)) continue;
     const hit = appSlotOf(other);
     const [s0, s1] = [minutesOf(hit?.slot?.startsAt), minutesOf(hit?.slot?.endsAt)];
     if (s0 == null || s1 == null || !(s0 <= start && start < s1)) continue;
@@ -521,7 +521,11 @@ for (const item of items) {
       `${photoWord(item)}，app 上這個時間的那一段已經取消了`, ps === 'done' ? '那天有做的話：在 app 補記這一段（拍一次 Abovee）' : '不影響次數');
     continue;
   }
-  if (ps === 'done' && item.attendee) {
+  // 看不出是不是同一位家人、點滴又不一樣（ADR-0187）：不說「app 沒有這一段」，講那一段寫誰
+  if (ps === 'done' && item.ivBeside?.comer) {
+    push('fix', 'charge', base, `app 這個時間有一段 ${item.ivBeside.name}、寫「${item.ivBeside.comer}」來的，看不出跟${familyWho(item)}是不是同一位`,
+      '同一位換品項：去日曆改那一段的品項；是另外一段：在 app 拍一次 Abovee 補記');
+  } else if (ps === 'done' && item.attendee) {
     // 家人用這一位的額度（family-merge-round 04）：Abovee 扣的是這一位，app 上這一位那天沒有家人那一段
     push('fix', 'familyMissing', base,
       `${familyWho(item)}用這一位的額度做了「${item.row?.course ?? ''}」，app 上這一位那天沒有這一段 —— app 少扣一次`,
@@ -704,7 +708,7 @@ const bucketIn = (person, key) => {
 function aboveeBucket(item) {
   // 合併扣課的後一半沒有自己的段：算進前一列對到的那一段（沒勾的那一種 Abovee 另扣了一次，`halfGuess`）
   const first = item.halfOf ? items.find((o) => o !== item && o.customerId === item.customerId && o.date === item.date
-    && o.startsAt === item.halfOf && Boolean(o.attendee) === Boolean(item.attendee)) : null;
+    && o.startsAt === item.halfOf && sameWho(o, item)) : null;
   // 家人的扣課後來才補的那一列：對到的是來的那一位自己那一段，Abovee 扣的是被扣的那一位 —— 算進這一位會扣的那一筆
   const hit = item.reason === 'payerChanged' ? null : appSlotOf(first ?? item);
   const ch = item.chargeChange;
