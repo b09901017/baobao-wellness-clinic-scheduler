@@ -66,10 +66,9 @@ describe('她改寫過「誰來的」：認得是同一位（不多記一段、�
     });
   }
 
-  test('寫「兒子」，照片上的關係是母子', () => {
-    const c = ctx({ p: [slot('p', 'gut', '10:00', { attendee: '兒子' })] });
-    const [son] = read([row('李大同', 'liver', '10:00', { fam: '母子' })], c);
-    assert.equal(son.adoptCharge, true);
+  test('寫「王小明先生」', () => {
+    const c = ctx({ p: [slot('p', 'gut', '10:00', { attendee: '王小明先生' })] });
+    assert.equal(read([row('王小明', 'liver', '10:00', { fam: '夫妻' })], c)[0].adoptCharge, true);
   });
 });
 
@@ -108,6 +107,59 @@ describe('看不出是不是同一位（寫「阿德」、名單上沒有的人�
     const c = ctx({ p: [slot('p', 'ilib', '10:00', { attendee: '阿德' })] });
     const [, his] = read([row('客戶P', 'nut', '09:00'), row('王小明', 'ilib', '11:00', { fam: '夫妻' }), row('客戶P', 'nut', '18:00')], c);
     assert.deepEqual([his.kind, his.move, his.checked, his.movedFrom?.startsAt], ['new', null, false, '10:00']);
+  });
+});
+
+describe('小孩不只一位、名字只差一個字的兄弟姊妹：不當成同一位（獨立審查 3、4）', () => {
+  for (const [said, fam] of [['兒子', '母子'], ['女兒', '母子'], ['兒子', '母女']]) {
+    test(`寫「${said}」、照片是${fam}：點滴不換、不先勾、講一句`, () => {
+      const c = ctx({ p: [slot('p', 'gut', '10:00', { attendee: said })] });
+      const [kid] = read([row('李大同', 'liver', '10:00', { fam })], c);
+      assert.deepEqual([kid.kind, kid.checked, Boolean(kid.ivBeside)], ['new', false, true]);
+    });
+  }
+
+  const A = ['趙一平', '00009999'];
+  const B = ['趙二平', '00007776'];
+  const a = '趙一平（母子）';
+  test('兩列各一堂、app 只有哥哥那一段：弟弟是新的', () => {
+    const c = ctx({ p: [slot('p', 'ilib', '10:00', { attendee: a })] });
+    for (const rows of [[row(A, 'ilib', '10:00', { fam: '母子' }), row(B, 'ilib', '10:00', { fam: '母子' })],
+      [row(B, 'ilib', '10:00', { fam: '母子' }), row(A, 'ilib', '10:00', { fam: '母子' })]]) {
+      const items = read(rows, c);
+      assert.equal(items.find((i) => i.kind === 'recorded').row.name, '趙一平');
+      assert.equal(usedAfter(items, c)['p-ilib'], 2);
+    }
+  });
+
+  test('一位取消、一位還在：取消的那一位取消', () => {
+    const c = ctx({ p: [slot('p', 'ilib', '10:00', { attendee: a }), slot('p', 'ilib', '10:00', { attendee: '趙二平（母子）' })] });
+    const items = read([row(A, 'ilib', '10:00', { fam: '母子' }), row(B, 'ilib', '10:00', { fam: '母子', status: '已取消' })], c);
+    assert.deepEqual(items.filter((i) => i.statusChange).map((i) => [i.existing.slotIndex, i.adoptStatus]), [[1, true]]);
+  });
+
+  test('只拍到弟弟、點滴不一樣：不換哥哥的', () => {
+    const c = ctx({ p: [slot('p', 'gut', '10:00', { attendee: a })] });
+    const [kid] = read([row(B, 'liver', '10:00', { fam: '母子' })], c);
+    assert.deepEqual([kid.kind, kid.checked], ['new', false]);
+  });
+
+  test('名單上的李大同與不在名單上、差一個字的弟弟：弟弟失約不動李大同那一段', () => {
+    const c = ctx({ p: [slot('p', 'ilib', '10:00', { attendee: '李大同（母子）' })], today: '2026-11-26' });
+    const items = read([row(['李小同', '00007777'], 'ilib', '10:00', { fam: '母子', status: '客戶失約' }), row('李大同', 'ilib', '10:00', { fam: '母子', status: '課程完成' })], c);
+    assert.deepEqual(items.filter((i) => i.statusChange).map((i) => [i.row.name, i.statusChange.to]), [['李大同', 'done']]);
+  });
+
+  test('名單上真有一位叫「小明」：寫「小明」就看不出來，不換品項', () => {
+    const c = ctx({ p: [slot('p', 'gut', '10:00', { attendee: '小明' })] });
+    c.customers = [...c.customers, { id: 'c-s', name: '小明', marks: [] }];
+    const [his] = read([row('王小明', 'liver', '10:00', { fam: '夫妻' })], c);
+    assert.deepEqual([his.kind, his.checked], ['new', false]);
+  });
+
+  test('寫「王小明的兒子」：不當成王小明', () => {
+    const c = ctx({ p: [slot('p', 'gut', '10:00', { attendee: '王小明的兒子' })] });
+    assert.deepEqual([read([row('王小明', 'liver', '10:00', { fam: '夫妻' })], c)[0].chargeChange], [null]);
   });
 });
 

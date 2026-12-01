@@ -97,6 +97,30 @@ test('別人那一段取消、空出診間：搬進去不喊撞', () => {
   assert.equal(items.find((i) => i.move).adoptMove, true);
 });
 
+describe('同一格兩種點滴、都有動（獨立審查 1、5）', () => {
+  for (const [name, w] of [['護肝在前', ['liver', 'gut']], ['腸道在前', ['gut', 'liver']]]) {
+    test(`12:00 護肝＋腸道、16:00 NAC；腸道取消、NAC 搬到 12:00、護肝搬到 14:00（app ${name}）`, () => {
+      const c = ctx({ w: [...w.map((k) => slot('w', k, '12:00')), slot('w', 'nac', '16:00')] });
+      const items = read(edges([row('王小明', 'gut', '12:00', { status: '已取消' }), row('王小明', 'nac', '12:00'), row('王小明', 'liver', '14:00')]), c);
+      assert.deepEqual(live(items, c), ['12:00 iv-nac', '14:00 iv-liver']);
+    });
+  }
+
+  test('NAC 12:00 取消另約 16:00、腸道 10:00 搬進 12:00：三件都對，不指著腸道叫她改期', () => {
+    const c = ctx({ w: [slot('w', 'gut', '10:00'), slot('w', 'nac', '12:00')] });
+    const items = read(edges([row('王小明', 'nac', '12:00', { status: '已取消' }), row('王小明', 'gut', '12:00'), row('王小明', 'nac', '16:00')]), c);
+    assert.deepEqual(live(items, c), ['12:00 iv-gut', '16:00 iv-nac']);
+    assert.equal(mine(items)[2].movedFrom ?? null, null);
+  });
+
+  test('腸道取消、同格另外兩種：腸道取消，兩種都是新的先勾（以前還說「是換品項的話去日曆改」）', () => {
+    const c = ctx({ w: [slot('w', 'gut', '10:00')] });
+    const items = read(edges([gut(), liver(), row('王小明', 'nac', '10:00')]), c);
+    assert.deepEqual(live(items, c), ['10:00 iv-liver', '10:00 iv-nac']);
+    assert.deepEqual(mine(items).map((i) => i.ivBeside ?? null), [null, null, null]);
+  });
+});
+
 describe('不可以改壞的', () => {
   test('只有腸道：護肝換品項，取消那一列不動它（腸道 0、護肝 1）', () => {
     const c = ctx({ w: [slot('w', 'gut', '10:00')] });

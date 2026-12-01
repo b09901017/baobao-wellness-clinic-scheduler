@@ -24,6 +24,7 @@ const entsOf = (pre) => [
   { id: `${pre}-ilib`, type: 'single', label: 'ILIB', courseId: 'course-iv-laser', durationMin: 60, totalQty: 10 },
   { id: `${pre}-nut`, type: 'single', label: '營養師諮詢', courseId: 'course-nutrition-consult', totalQty: 10 },
   { id: `${pre}-gut`, type: 'single', label: '腸道修復', courseId: 'course-iv-drip', ivProductId: 'iv-gut', totalQty: 10 },
+  { id: `${pre}-nac`, type: 'single', label: 'NAC', courseId: 'course-iv-drip', ivProductId: 'iv-nac', totalQty: 10 },
   { id: `${pre}-liver`, type: 'single', label: '護肝排毒', courseId: 'course-iv-drip', ivProductId: 'iv-liver', totalQty: 10 },
 ];
 const KIND = {
@@ -31,6 +32,7 @@ const KIND = {
   sis: { text: 'SIS 60', mins: 60, slot: { courseId: 'course-recovery', equipmentId: 'eq-sis' }, ent: 'pool' },
   nut: { text: '營養師諮詢', mins: 20, slot: { courseId: 'course-nutrition-consult' } },
   gut: { text: '腸道修復', mins: 90, slot: { courseId: 'course-iv-drip', ivProductId: 'iv-gut' } },
+  nac: { text: 'NAC 愛咳痰', mins: 90, slot: { courseId: 'course-iv-drip', ivProductId: 'iv-nac' } },
   liver: { text: '護肝排毒', mins: 90, slot: { courseId: 'course-iv-drip', ivProductId: 'iv-liver' } },
 };
 const plus = (t, m) => {

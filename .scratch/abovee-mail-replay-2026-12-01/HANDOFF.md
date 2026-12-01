@@ -111,3 +111,9 @@ P3（同一時間第二門課記不進去）、P4（按了「健檢不是我排�
 - **11 月**：175 列逐像素全過；正式站 11 月只有 7 筆（全在 11/11、都還是已確認）→ 要處理 95 件：app 沒有 81、家人用這一位的額度 app 沒有 5、還沒簽 7、合併扣課 2。**不是對不上，是 11/3 起沒有記進正式站**。結果頁 `2026-11/結果/`。
 - `run.mjs --work` 漏建結果資料夾，修了（052dd882）。
 - PR #243（base develop），Auto-fix 開著；整套 E2E 跑著。還沒做：CI 綠 → 合 → staging Function。`main` 與正式 Function 要她說。
+
+## 12/1 晚 審查四條（issue 06）
+
+- 分支 `claude/abovee-review-four`（從 develop `5982ef08`），四條各一個 commit（第 2 條是其餘三條的底，先做），ADR-0187。`public/` 是 v335。
+- 先想的情境表在 `issues/06-review-four.md`；測試四支：`abovee-family-other-comer`、`abovee-family-own-first`、`abovee-family-two-rows`、`abovee-cancel-and-move-in`。
+- 看過、刻意不做的：被扣那一位身上已經有他那一段、他自己名下也忘了取消 —— 靠「app 有、照片上沒有」列出來。

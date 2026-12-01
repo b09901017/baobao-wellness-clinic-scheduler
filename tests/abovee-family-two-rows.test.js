@@ -132,6 +132,41 @@ describe('不可以改壞的', () => {
   });
 });
 
+test('看不出是誰的那一段、先生自己名下也有：先生那一列提醒，那一段給兒子 —— 照片哪一列在前都一樣（獨立審查 2）', () => {
+  const c = ctx({ p: [slot('p', 'ilib', '11:00', { attendee: '阿弟' })], w: [slot('w', 'ilib', '11:00')] });
+  for (const rows of [[his(), son()], [son(), his()]]) {
+    const items = read(edges(rows), c);
+    assert.equal(items.find((i) => i.row.name === '王小明').reason, 'payerChanged');
+    assert.equal(items.find((i) => i.row.name === '李大同').kind, 'recorded');
+    assert.deepEqual(usedAfter(items, c), { 'p-ilib': 1, 'w-ilib': 1, 'p-nut': 2 });
+  }
+});
+
+test('看不出是誰的腸道、照片兩位打的都不是腸道：兩列都不先勾、都講（誰換的看不出來）', () => {
+  const c = ctx({ p: [slot('p', 'gut', '11:00', { attendee: '阿德' })] });
+  const items = read(edges([row('王小明', 'liver', '11:00', { fam: '夫妻' }), row('李大同', 'nac', '11:00', { fam: '母子' })]), c);
+  assert.deepEqual(items.filter((i) => i.attendee).map((i) => [i.kind, i.checked, Boolean(i.ivBeside?.comer)]), [['new', false, true], ['new', false, true]]);
+});
+
+test('「換一位」：兩列都是她自己選太太的，選的順序不同也不會認同一段（獨立審查）', () => {
+  const c = ctx({ p: [slot('p', 'ilib', '11:00', { attendee: '先生' })] });
+  const strange = (r) => r.map((x) => (x === '00005678' ? '00004444' : x));
+  for (const order of [['王小明', '李大同'], ['李大同', '王小明']]) {
+    let items = read(edges([strange(his()), strange(son())]), c);
+    for (const name of order) {
+      items = items.map((i) => (i.row.name === name ? resolveItem(i, 'c-p', c, items) : i));
+    }
+    assert.deepEqual(items.filter((i) => i.attendee).map((i) => i.kind).sort(), ['new', 'recorded']);
+  }
+});
+
+test('舊段空著、那一格另有兒子的段，先生那一列已取消：講出來（那一行不先勾）', () => {
+  const c = ctx({ p: [slot('p', 'ilib', '11:00'), slot('p', 'sis', '11:00', { attendee: L })] });
+  const items = read(edges([his({ status: '已取消' }), row('李大同', 'sis', '11:00', { fam: '母子' })]), c);
+  const mine = items.find((i) => i.row.name === '王小明');
+  assert.deepEqual([mine.statusChange?.to, mine.adoptStatus], ['cancelled', false]);
+});
+
 test('舊段（誰來的空著）只有一段、先生那一列已取消、兒子那一列還在：兒子認它，不取消、不多記', () => {
   const c = ctx({ p: [slot('p', 'ilib', '11:00')] });
   for (const rows of [[his({ status: '已取消' }), son()], [son(), his({ status: '已取消' })]]) {
