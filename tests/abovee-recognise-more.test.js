@@ -144,8 +144,9 @@ describe('課程那一格差一個字', () => {
     assert.deepEqual(at('ILIP 60'), ['course-iv-laser', 'eq-ilib', null, 60]);
   });
 
-  test('二返、三返、IN、SIS 這種短的一個字都不放寬', () => {
-    for (const t of ['二反 60', '三反 60', 'IM 30', 'SIX 60', 'PRF', 'HRY']) assert.equal(courseFrom(t, master), null, t);
+  test('IN、SIS 這種短的一個字都不放寬；返字讀錯的 12/1 起認得，但不是「差一個字」那一條（不先勾，ADR-0186）', () => {
+    for (const t of ['IM 30', 'SIX 60', 'PRF', 'HRY']) assert.equal(courseFrom(t, master), null, t);
+    for (const t of ['二反 60', '三反 60']) assert.equal(courseFrom(t, master).near.how, 'numeral', t);
   });
 
   test('同一種主檔裡有兩筆都差一個字 → 不猜', () => {

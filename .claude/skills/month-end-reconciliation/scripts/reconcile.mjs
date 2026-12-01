@@ -421,6 +421,13 @@ for (const item of items) {
     } else if (item.chargeChange?.to === 'counted') {
       push('fix', 'charge', base, `Abovee 是正式課（扣額度），app 那一段記成體驗／送的（沒扣）`, '確認那一次算不算：算的話 app 那一段改成扣額度');
     }
+    // 點滴品項不一樣（拍 Abovee 的 `chargeChange.to === 'iv'`，abovee-mail-replay/01）：扣的是不同的一包
+    else if (item.chargeChange?.to === 'iv') {
+      const { ivName, ivWas, entitlementId, stuck } = item.chargeChange;
+      const swaps = stuck || (entitlementId && entitlementId !== (item.existing?.entitlementId ?? null));
+      push('fix', 'charge', base, `點滴品項不一樣：Abovee 是「${ivName}」、app 是「${ivWas}」`,
+        `確認那天打的是哪一種；照 Abovee 的話 app 那一段換品項${swaps ? '（扣的那一包跟著換）' : '（扣的那一筆不變）'}`);
+    }
     if (item.diffs) {
       push('note', 'diffs', base, '治療師或診間跟 Abovee 不一樣', '不影響次數；要改去日曆');
     }
@@ -444,6 +451,15 @@ for (const item of items) {
           '確認那天做的是哪一門，去日曆改那一段（次數會扣到不同的額度）');
         break;
       }
+      // 家人的扣課後來才在 Abovee 補上（abovee-mail-replay/03）：那一段記在來的那一位自己身上、扣他自己的
+      case 'payerChanged':
+        if (ps === 'cancelled') {
+          push('fix', 'stillBooked', base, `${familyWho(item)}來的、${photoWord(item)}，app 記在來的那一位自己身上、還排著`, '日曆 → 來的那一位那一段 → 取消這一段');
+        } else {
+          push('fix', 'other', base, `${familyWho(item)}來的、Abovee 扣的是這一位，app 記在來的那一位自己身上（扣到他自己的）`,
+            '去日曆取消來的那一位那一段，再把這一段記在這一位身上（誰來的寫他）');
+        }
+        break;
       case 'appDoneStays':
         push('fix', 'status', base, `${photoWord(item)}，app 已經是「已完成」（${guestItem(item) ? GUEST_NO_COUNT : '扣了一次'}）`,
           ps === 'cancelled' ? '如果真的沒做：日曆上那一段要更正（已完成的鎖著，找我幫忙）' : '確認客人那天有沒有來');
@@ -689,11 +705,14 @@ function aboveeBucket(item) {
   // 合併扣課的後一半沒有自己的段：算進前一列對到的那一段（沒勾的那一種 Abovee 另扣了一次，`halfGuess`）
   const first = item.halfOf ? items.find((o) => o !== item && o.customerId === item.customerId && o.date === item.date
     && o.startsAt === item.halfOf && Boolean(o.attendee) === Boolean(item.attendee)) : null;
-  const hit = appSlotOf(first ?? item);
+  // 家人的扣課後來才補的那一列：對到的是來的那一位自己那一段，Abovee 扣的是被扣的那一位 —— 算進這一位會扣的那一筆
+  const hit = item.reason === 'payerChanged' ? null : appSlotOf(first ?? item);
   const ch = item.chargeChange;
   const courseId = hit?.slot?.courseId ?? item.course?.courseId ?? '?';
   if (ch?.to === 'trial') return `gift:${courseId}:trial`;
   if (ch?.to === 'counted') return ch.entitlementId ? `e:${ch.entitlementId}` : `course:${courseId}`;
+  // 點滴品項不一樣：Abovee 扣的是換過去的那一包（挑不出來就照課程）；本來就沒扣額度的照 app 那一段
+  if (ch?.to === 'iv' && (ch.entitlementId || ch.stuck)) return ch.entitlementId ? `e:${ch.entitlementId}` : `course:${courseId}`;
   return hit ? bucketOfSlot(hit.slot) : bucketOfItem(item);
 }
 

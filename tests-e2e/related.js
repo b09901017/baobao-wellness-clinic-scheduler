@@ -675,6 +675,12 @@ export const COVERAGE = {
     'public/js/ui/components/aboveeConfirm.js', 'public/js/domain/aboveeImport.js', 'public/css/app.css',
     'tests-e2e/fixtures/ai/aboveeList-days.json', 'tests-e2e/fixtures/ai/aboveeList-glance.json',
   ],
+  // 拍 Abovee 跟 app 那一格比的是同一門課、同一種點滴、同一個人（abovee-mail-replay-2026-12-01，ADR-0186）
+  '102-abovee-claims': [
+    'public/js/domain/aboveeImport.js', 'public/js/domain/abovee.js', 'public/js/domain/consequences.js',
+    'public/js/ui/components/aboveeConfirm.js',
+    'tests-e2e/fixtures/ai/aboveeList-claims.json', 'tests-e2e/fixtures/ai/aboveeList-empty.json',
+  ],
   // 一段多一格「誰來的」：家人用被扣那一位的額度（family-merge-round 01，ADR-0183）
   '100-slot-attendee': [
     'public/js/ui/views/visitEditor.js', 'public/js/domain/naming.js', 'public/js/domain/slotDraft.js',

@@ -285,7 +285,7 @@ export function openAboveeConfirm({ photos, release, ctx: given, onFinish, onOpe
                   aria-label="看第 ${i + 1} 張照片"><img src="${esc(ph.url)}" alt="" /></button>`).join('')}
       </div>
       ${segHtml(page.count)}
-      ${items.length ? '' : '<p class="abl__empty">照片上沒有讀到任何一列預約。拍含「姓名」那幾欄的那一半試試。</p>'}
+      ${items.length ? '' : `<p class="abl__empty">照片上沒有讀到任何一列預約。${pairing === 'noNames' ? '拍含「姓名」那幾欄的那一半試試。' : '再送一次試試；還是讀不到的話，把上面欄位名稱那一列一起拍進來。'}</p>`}
       ${view === 'problems' ? problemsHtml(p, page, gone) : resultHtml(p)}`;
     paintSummary(gone);
     paintBar(p);
@@ -533,6 +533,7 @@ export function openAboveeConfirm({ photos, release, ctx: given, onFinish, onOpe
       mismatch: () => `左右兩張的列數不一樣（左 ${sizes.left} 列、右 ${sizes.right} 列），
         <b>沒有對上</b> —— 診間與治療師那幾格空著，點開一列選。`,
       noNames: () => '這一張沒有「姓名」那一欄，認不出是誰。拍含姓名的那一半（最左邊那幾欄）。',
+      noRows: () => '這一張一列都沒讀到 —— 再送一次試試；還是讀不到的話，把上面欄位名稱那一列一起拍進來。',
     };
     if (!codes.length) return '';
     return `<div class="abl__notes">${codes.map((c) => `<p class="abl__pairing abl__pairing--warn">${say[c]()}</p>`).join('')}</div>`;
@@ -614,7 +615,7 @@ export function openAboveeConfirm({ photos, release, ctx: given, onFinish, onOpe
         ${/* 認得、但不是一字不差（ADR-0128） */''}
         ${near && !savedKeys.has(item.key) ? `<p class="abl-row__hint abl-row__hint--near">${esc(near)}</p>` : ''}
         ${/* 中途發現 12：狀態對不上（只提醒）、治療師／診間照 Abovee 改的那一段 —— 留在要你看，這一行講治療師那一件在哪裡勾 */''}
-        ${item.kind === 'mismatch' && offersChange(item) && !open && !savedKeys.has(item.key)
+        ${item.kind === 'mismatch' && offersChange(item) && item.diffs?.length && !open && !savedKeys.has(item.key)
           ? `<p class="abl-row__hint">${esc(item.diffs.map((d) => diffSay(d, ctx.master)).join('；'))} —— ${item.adopt
             ? '照 Abovee 改（勾在「發現問題」那一頁最上面「要改的」那一塊）' : '「發現問題」那一頁最上面「要改的」那一塊沒勾，不改'}</p>` : ''}
         ${item.kind === 'recorded' && item.diffs?.length && item.locked && !open

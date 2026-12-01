@@ -41,6 +41,7 @@
 | [0116](./0116-abovee-status-is-a-cross-check.md) 拍 Abovee 拿預約狀態跟 app 對一次，只講不改 | 「只講不改」的治療師／診間 | [0123](./0123-abovee-confirm-picks-like-the-board.md) |
 | [0116](./0116-abovee-status-is-a-cross-check.md) 拍 Abovee 拿預約狀態跟 app 對一次，只講不改 | 那張表第三格（app 取消了、Abovee 還掛著 → 新的一段） | [0144](./0144-a-slot-cancelled-in-the-app-and-still-on-abovee-is-a-new-row.md) |
 | [0116](./0116-abovee-status-is-a-cross-check.md) 拍 Abovee 拿預約狀態跟 app 對一次，只講不改 | 「只講不改」的狀態那一部分 | [0149](./0149-the-abovee-photo-status-is-what-gets-recorded.md) |
+| [0116](./0116-abovee-status-is-a-cross-check.md) 拍 Abovee 拿預約狀態跟 app 對一次，只講不改 | 「已取消、認不得人的不用看」—— 病歷號對得上、那一段還活著的要看 | [0186](./0186-abovee-rows-claim-the-same-course-product-and-person.md) |
 | [0118](./0118-staging-holds-a-rehearsal-of-real-data.md) staging 放真資料的預演，切換那天不搬 | 預演做完了（2026-10-20 切換）；staging 現在是切換那天正式站的複本 | [0165](./0165-after-cutover-production-is-the-only-copy.md) |
 | [0119](./0119-a-course-ticks-its-own-systems.md) 課程自己勾壓哪幾個系統 | 「Abovee 與 Examine 至少勾一個」—— 可以都不勾 | [0126](./0126-a-course-can-be-booked-nowhere.md) |
 | [0119](./0119-a-course-ticks-its-own-systems.md) 課程自己勾壓哪幾個系統 | 「改了勾法不追溯」—— 已經談定的回頭重算 | [0140](./0140-changing-a-course-recomputes-the-tasks-of-agreed-visits.md) |
@@ -49,6 +50,7 @@
 | [0123](./0123-abovee-confirm-picks-like-the-board.md) 拍 Abovee 的確認層跟壓表一樣選得了 | 第 09 段的「照片上有那一欄就照勾的」—— 照額度的分鐘（＝兩列加起來就合、勾了卻是單列的分鐘就拆），跟勾不一樣講一句；沒有那一欄照分鐘合的也講一句（不再「不講」） | [0185](./0185-abovee-merge-follows-entitlement-minutes.md) |
 | [0124](./0124-treatment-room-7-is-back.md) 治7 回來了 | 「治6、休息室1 等她第一次用到再自己加」 | [0127](./0127-bed-rooms-are-rooms.md) |
 | [0127](./0127-bed-rooms-are-rooms.md) 點滴8A／8B、VIP7A／7B 是四間各自的診間；點滴8、VIP7 是「沒選床位」 | 點滴8、VIP7 留著停用 —— 拿掉了 | [0155](./0155-bedless-rooms-go-and-the-merge-file-is-born-current.md) |
+| [0128](./0128-a-matching-chart-number-forgives-one-character.md) 病歷號對上、名字只差一個字，算認得 | 「`二返`／`三返` 太短的不放寬」—— 返字讀錯的認得、不先勾 | [0186](./0186-abovee-rows-claim-the-same-course-product-and-person.md) |
 | [0129](./0129-abovee-photo-checks-what-is-missing.md) 拍 Abovee 也講「app 有、這次照片上沒有」 | 「沒有多出來的段時只留那一行『對過 …』」—— 沒有就不畫 | [0170](./0170-abovee-confirm-shows-results-first-problems-on-a-tab.md) |
 | [0138](./0138-abovee-warnings-show-on-collapsed-rows.md) 拍 Abovee —— 會改變寫入結果的提醒，收著的列與存檔前那一道都要看得到 | 第 4 點（收著的那一行畫前兩句）—— 改成一個短標記，整句在「發現問題」 | [0170](./0170-abovee-confirm-shows-results-first-problems-on-a-tab.md) |
 | [0139](./0139-the-report-task-does-not-wait-on-the-follow-up.md) 「追蹤健檢報告」長不長，不等二返約了沒 | 「還沒有答案的」那一段 —— 名額先給報告勾過的那一次 | [0142](./0142-the-booking-slot-goes-to-the-exam-whose-report-is-in.md) |
@@ -184,7 +186,7 @@
 | [0113](./0113-registration-closes-when-the-day-has-passed.md) | 日子過了才談定的段不長掛號待辦 | 2026-09-24 | 現行 |
 | [0114](./0114-say-nothing-the-title-already-says.md) | 跟標題講同一件事的說明直接不畫，連 `?` 都不要 | 2026-09-24 | 現行 |
 | [0115](./0115-the-sheet-shows-what-was-bought.md) | 試算表也印「買過什麼」 | 2026-09-24 | 現行 |
-| [0116](./0116-abovee-status-is-a-cross-check.md) | 拍 Abovee 拿預約狀態跟 app 對一次，只講不改 | 2026-09-24 | 部分被推翻 → ADR-0123、ADR-0144、ADR-0149 |
+| [0116](./0116-abovee-status-is-a-cross-check.md) | 拍 Abovee 拿預約狀態跟 app 對一次，只講不改 | 2026-09-24 | 部分被推翻 → ADR-0123、ADR-0144、ADR-0149、ADR-0186 |
 | [0117](./0117-merge-picks-follow-her-decisions.md) | 合併檔的候選，她在決定頁決定過的照她的勾 | 2026-09-28 | 現行 |
 | [0118](./0118-staging-holds-a-rehearsal-of-real-data.md) | staging 放真資料的預演，切換那天不搬 | 2026-10-05 | 部分被推翻 → ADR-0165 |
 | [0119](./0119-a-course-ticks-its-own-systems.md) | 課程自己勾壓哪幾個系統 | 2026-10-05 | 部分被推翻 → ADR-0126、ADR-0140 |
@@ -196,7 +198,7 @@
 | [0125](./0125-the-health-check-does-not-build-a-twin.md) | 她已經有一筆同名的，資料健檢就不再建一筆 | 2026-10-05 | 現行 |
 | [0126](./0126-a-course-can-be-booked-nowhere.md) | 一門課可以哪個系統都不用壓 | 2026-10-06 | 現行 |
 | [0127](./0127-bed-rooms-are-rooms.md) | 點滴8A／8B、VIP7A／7B 是四間各自的診間；點滴8、VIP7 是「沒選床位」 | 2026-10-06 | 部分被推翻 → ADR-0155 |
-| [0128](./0128-a-matching-chart-number-forgives-one-character.md) | 病歷號對上、名字只差一個字，算認得 | 2026-10-06 | 現行 |
+| [0128](./0128-a-matching-chart-number-forgives-one-character.md) | 病歷號對上、名字只差一個字，算認得 | 2026-10-06 | 部分被推翻 → ADR-0186（返字讀錯的） |
 | [0129](./0129-abovee-photo-checks-what-is-missing.md) | 拍 Abovee 也講「app 有、這次照片上沒有」 | 2026-10-06 | 部分被推翻 → ADR-0170 |
 | [0130](./0130-the-course-form-picks-one-of-four.md) | 設定頁的「排班時要指派」是四選一（資料上兩格照舊） | 2026-10-06 | 現行 |
 | [0131](./0131-an-nth-followup-gets-its-own-row-on-the-sheet.md) | 三返、四返在試算表的矩陣裡各自一列 | 2026-10-07 | 現行 |
@@ -254,3 +256,4 @@
 | [0183](./0183-family-member-uses-a-customers-entitlement.md) | 家人用這位客戶的額度：那一段記在被扣的那一位身上，多寫「誰來的」（`slot.attendee`）；誰來的不一樣不算時間重疊，撞期照講 | 2026-11-09 | 現行 |
 | [0184](./0184-abovee-family-row-charges-the-payer-by-number.md) | 拍 Abovee 的家人那一列：照「實際扣課病歷號」認被扣的那一位（候選剛好一位，ADR-0103 的例外）、記在她身上、自動填誰來的；比對「已經記了」要誰來的一樣 | 2026-11-09 | 現行 |
 | [0185](./0185-abovee-merge-follows-entitlement-minutes.md) | 拍 Abovee 的合併扣課照額度的分鐘（＝兩列加起來就合成一段、勾了卻是單列的分鐘就拆兩段），跟勾不一樣講一句（沒有那一欄照分鐘合的也講）；一列幾分鐘取課程字與起訖較小的 | 2026-11-09 | 現行 |
+| [0186](./0186-abovee-rows-claim-the-same-course-product-and-person.md) | 拍 Abovee 跟 app 那一格比的是同一門課、同一個品項、同一個人的段；拿不準的不先勾 | 2026-12-01 | 現行 |
