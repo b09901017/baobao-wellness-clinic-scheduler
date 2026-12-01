@@ -449,6 +449,11 @@ for (const item of items) {
           '確認那天做的是哪一門，去日曆改那一段（次數會扣到不同的額度）');
         break;
       }
+      // 家人的扣課後來才在 Abovee 補上（abovee-mail-replay/03）：那一段記在來的那一位自己身上、扣他自己的
+      case 'payerChanged':
+        push('fix', 'other', base, `${familyWho(item)}來的、Abovee 扣的是這一位，app 記在來的那一位自己身上（扣到他自己的）`,
+          '去日曆取消來的那一位那一段，再把這一段記在這一位身上（誰來的寫他）');
+        break;
       case 'appDoneStays':
         push('fix', 'status', base, `${photoWord(item)}，app 已經是「已完成」（${guestItem(item) ? GUEST_NO_COUNT : '扣了一次'}）`,
           ps === 'cancelled' ? '如果真的沒做：日曆上那一段要更正（已完成的鎖著，找我幫忙）' : '確認客人那天有沒有來');
@@ -694,7 +699,8 @@ function aboveeBucket(item) {
   // 合併扣課的後一半沒有自己的段：算進前一列對到的那一段（沒勾的那一種 Abovee 另扣了一次，`halfGuess`）
   const first = item.halfOf ? items.find((o) => o !== item && o.customerId === item.customerId && o.date === item.date
     && o.startsAt === item.halfOf && Boolean(o.attendee) === Boolean(item.attendee)) : null;
-  const hit = appSlotOf(first ?? item);
+  // 家人的扣課後來才補的那一列：對到的是來的那一位自己那一段，Abovee 扣的是被扣的那一位 —— 算進這一位會扣的那一筆
+  const hit = item.reason === 'payerChanged' ? null : appSlotOf(first ?? item);
   const ch = item.chargeChange;
   const courseId = hit?.slot?.courseId ?? item.course?.courseId ?? '?';
   if (ch?.to === 'trial') return `gift:${courseId}:trial`;
