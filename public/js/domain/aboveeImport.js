@@ -563,7 +563,9 @@ export function stuckLinks(groups, problems, ctx) {
  */
 function existingAt(customerId, date, startsAt, ctx, { item = null, spare = null } = {}) {
   // **那一天每一筆來訪都看**（審查 12/1）：結案那天再記一段會另開一筆（ADR-0083），只看第一筆的話，第二筆那一段每再拍一次就多記一段
-  const all = slotsAt(customerId, date, startsAt, ctx);
+  // 讓給別位家人的那幾段不再認（`apartFor()`，ADR-0187）
+  const apart = new Set(item?.apart?.customerId === customerId ? item.apart.keys : []);
+  const all = slotsAt(customerId, date, startsAt, ctx).filter((x) => !apart.has(keyOf(x)));
   const here = all.filter(({ slot }) => sameAttendee(slot, item, ctx));
   const live = here.filter(({ visit, slot }) => isActive(visit) && isLiveSlot(slot));
   if (live.length) return { visit: live[0].visit, slots: live, live: true };
@@ -648,6 +650,30 @@ const ivDiffers = (course, slot) => Boolean(course?.ivProductId && slot?.ivProdu
 function sameIvFirst(slots, course) {
   const exact = (slots ?? []).filter(({ slot }) => !ivDiffers(course, slot));
   return exact.length ? exact : (slots ?? []);
+}
+
+/** 家人那一列跟 app 那一段對得多好：看得出是同一位 ＞ 品項一樣 ＞ 沒取消。同一段兩位都對到時，好的那一位拿走（`apartFor()`）。 */
+const gradeOf = (item, slot, ctx) => (comerSure(slot, item, ctx) ? 4 : 0) + (ivDiffers(item.course, slot) ? 0 : 2) + (item.cancelled ? 0 : 1);
+
+/**
+ * 家人那一列要**讓給別位家人**的那幾段（ADR-0187）：照片上另一位家人的列也對到同一段 —— 他們兩位各來一次，app 那一段只會是其中一位的。
+ * 對得好的那一位留著（`gradeOf()`），一樣好的照照片順序；讓的那一列改認還沒人認的那一段，沒有就是新的一段
+ *（以前兩列都「已經記了」：app 有兩段時第二段被說照片上沒有，只有一段時少記一堂）。
+ * **同一位家人的兩列不讓**（Abovee 上真的重複的列，照舊）。換一位之後重算；記在列上，合併扣課重算那一列（`mergedItem()`）才不會又認回去。
+ */
+function apartFor(item, customerId, ctx, others) {
+  const kept = item.apart?.customerId === customerId ? item.apart.keys : [];
+  if (!item.attendee || !others) return kept.length ? { customerId, keys: kept } : null;
+  const orderOf = (x) => others.findIndex((o) => o.key === x.key);
+  const given = others.filter((o) => o.key !== item.key && o.customerId === customerId && o.attendee && o.reason !== 'ivCancelled'
+    && Number.isInteger(o.existing?.slotIndex) && o.reason !== 'payerChanged' && otherComer(o, item)).filter((o) => {
+    const slot = (ctx.visitsBy?.[customerId] ?? []).find((v) => v?.id === o.existing.visitId)?.slots?.[o.existing.slotIndex];
+    if (!slot) return false;
+    const [mine, theirs] = [gradeOf(item, slot, ctx), gradeOf(o, slot, ctx)];
+    return theirs > mine || (theirs === mine && orderOf(o) < orderOf(item));
+  }).map((o) => `${o.existing.visitId}:${o.existing.slotIndex}`);
+  const keys = [...new Set([...kept, ...given])];
+  return keys.length ? { customerId, keys } : null;
 }
 
 /** 同一門課那幾段裡，看得出是同一位家人的先（ADR-0187）；一段都沒有才回全部（看不出來的照舊認）。本人那一列不動。 */
@@ -1187,6 +1213,7 @@ export function resolveItem(item, customerId, ctx, items = null, { taken = null,
   // 照片上可能是另一個同名的人。她勾了，存的時候順便把號碼記上（`chartNoWrites()`）
   const recognized = !pickedByHand({ ...item, customerId: next.customerId }) && !unverified({ ...item, customerId: next.customerId });
 
+  next.apart = apartFor(next, next.customerId, ctx, others);
   // 家人那一列認舊段（誰來的空著的那種）時跳過照片上別列已經認領的（`existingAt()` 的 `spare`）：讀照片那一下 `readAbovee()` 給 `taken`，
   // 她「換一位」時從 `items` 算；兩個都沒有就不放寬
   const claimed = next.attendee ? taken ?? (others ? takenSlots(others, item.key) : null) : null;
@@ -1584,9 +1611,10 @@ export function readAbovee(transcripts, ctx) {
       ctx,
     );
   });
+  // 兩位家人對到同一段：一段只給一位（`splitFamilyRows()`）。
   // 家人那一列找不到有「誰來的」的那一段時，再看誰來的空著的舊段（8/27 那種）—— 要等每一列都認完，才知道哪幾段是別列的
   // 一段點滴只給一列換品項；同一個時間的第二門課要看別列認走了哪幾段（都是整張看過才知道的，排在合併扣課之前）
-  const known = splitIvRows(withOldFamilySlots(first, ctx), ctx);
+  const known = splitIvRows(withOldFamilySlots(splitFamilyRows(first, ctx), ctx), ctx);
   const items = known.map((i) => ((i.kind === 'mismatch' && i.reason === 'course') || (i.kind === 'new' && i.cancelled && !i.course)
     || (i.kind === 'unknown' && i.cancelled)
     ? resolveItem(i, i.customerId, ctx, null, { others: known }) : i));
@@ -1993,6 +2021,22 @@ function rebookedHere(base, bases) {
 
 /** 讀照片那一下這一列記在誰身上：家人那一列是被扣的那一位（認不得就照名字認的那一位，不先勾 —— `pickedByHand()`），其餘照名字＋病歷號。 */
 const ownerOf = (base) => base.family?.payerId ?? base.who?.customer?.id ?? null;
+
+/**
+ * 兩位家人的列對到 app 上同一段 → 一段只給一位（`apartFor()`，判斷只寫在那裡）。讓的那一列改認別段時可能又跟第三位撞到，
+ * 所以看到沒有人撞為止；讓過的段只會多、不會少，走得完。
+ */
+function splitFamilyRows(items, ctx) {
+  let list = items;
+  for (let left = items.length ** 2; left > 0; left -= 1) {
+    const clash = list.find((a) => a.attendee && Number.isInteger(a.existing?.slotIndex) && a.reason !== 'payerChanged' && a.reason !== 'ivCancelled'
+      && (apartFor(a, a.customerId, ctx, list)?.keys ?? []).includes(`${a.existing.visitId}:${a.existing.slotIndex}`));
+    if (!clash) return list;
+    const again = resolveItem(clash, clash.customerId, ctx, null, { others: list });
+    list = list.map((i) => (i === clash ? again : i));
+  }
+  return list;
+}
 
 /**
  * 家人那一列（`attendee` 有字）讀完還是新的：拿整張別列認領過的那一份再認一次，誰來的空著的舊段也算（`existingAt()` 的 `spare`）。
