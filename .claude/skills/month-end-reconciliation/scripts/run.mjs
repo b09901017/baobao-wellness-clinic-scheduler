@@ -243,6 +243,7 @@ node('reconcile.mjs', ['--abovee', join(P, 'abovee.json'), '--snapshot', join(P,
 step('6/6 那一頁');
 // `--work` 換了地方的話結果也放那裡（不蓋掉這個月原本的 `結果/`）
 const out = join(opt.work ? P : D, '結果', `對帳結果-${M}.html`);
+mkdirp(dirname(out));
 node('report.mjs', [join(P, '比對.json'), out]);
 node('look.mjs', [out, join(P, '看一眼')]);
 // 她看的說明：資料夾裡還沒有就放一份範本
