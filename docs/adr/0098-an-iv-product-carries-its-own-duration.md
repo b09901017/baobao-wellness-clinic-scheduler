@@ -2,7 +2,7 @@
 
 日期：2026-09-16
 狀態：已接受
-延伸：[ADR-0002](./0002-master-data-is-hers.md)（品項換得掉，不硬擋）、
+延伸：[ADR-0002](./0002-app-records-decisions-it-does-not-make-them.md)（品項換得掉，不硬擋）、
 [ADR-0078](./0078-there-are-only-three-names.md)（額度的名字帶著時長）
 推翻：2026-09-16 早上那一條暫定值（「營養點滴先當作 60 分鐘，兩小時的先當作
 排了兩段」，記在 `.scratch/prelaunch-fixes-2026-09-16/spec.md`）

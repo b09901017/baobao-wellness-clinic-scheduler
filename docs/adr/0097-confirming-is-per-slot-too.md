@@ -4,7 +4,7 @@
 狀態：已接受
 延伸：[ADR-0081](./0081-the-slot-carries-the-lifecycle.md)（時段才是原子單位 —— 這一支把它做完）、
 [ADR-0085](./0085-editing-a-visit-means-editing-that-slot.md)（改一筆來訪就是改她點的那一段）
-收窄：[ADR-0027](./0027-registration-tasks-are-born-on-confirmation.md)
+收窄：[ADR-0027](./0027-registration-tasks-wait-for-the-customer.md)
 的閘門（從「整筆轉 confirmed」改成「那一段轉 confirmed」）。**0027 的規則本身一個字都沒變**
 
 ## 背景

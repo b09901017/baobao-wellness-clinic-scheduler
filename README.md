@@ -129,7 +129,7 @@ npm run test:e2e            # 全部，無頭。**要先把 emulators 那行跑�
 npm run test:e2e:watch      # 全部，看得到瀏覽器（慢一倍）
 ```
 
-E2E **全跑一次 20 分鐘（無頭）／25 分鐘（headed）**，所以日常不要全跑：
+E2E **全跑一次要半小時以上**（量過的數字在 `CLAUDE.md`「測試怎麼跑」），所以日常不要全跑：
 `--related` 會拿 git 的差異去查 `tests-e2e/related.js`，只挑摸得到那幾個檔案的
 spec（外加永遠會跑的 `00-smoke`）。認不出來的檔案一律退回全跑，
 所以**漏列的代價是多跑幾支，不是安靜地少跑一支**。全量交給 CI 與上線前。
@@ -143,9 +143,10 @@ spec（外加永遠會跑的 `00-smoke`）。認不出來的檔案一律退回�
 她會走的動線。跑出來的東西（報告、截圖、錄影、trace）全部落在 `.artifacts/`，
 不進版控 —— 那是那一次的證據，不是原始碼。
 
-### 架構圖（graphify）
+### 架構圖（graphify、CodeGraph）
 
-`graphify-out/` 是一張可以查詢的程式碼知識圖，**不進版控**（build artifact）。
+`graphify-out/` 是一張可以查詢的知識圖（程式碼＋ADR、規則、issue 這些文件），`.codegraph/` 是程式碼符號的索引，
+**都不進版控**（build artifact）。查什麼用哪一個、怎麼更新，只寫在 `.claude/skills/ripple-check/SKILL.md`。
 這台機器裝了 graphify 的 git hook：
 
 ```
@@ -154,7 +155,7 @@ graphify hook status        # 看裝了沒
 ```
 
 它只讀程式碼（AST），**不呼叫 LLM、不花錢**；文件與圖片的改動它不管，
-那要手動跑 `/graphify --update`。hook 裝在 `.git/hooks/` 裡，
+那要手動跑 `/graphify --update`（會花額度，一輪收尾時才跑）。hook 裝在 `.git/hooks/` 裡，
 所以**換一台機器要自己再跑一次** —— git 不會帶著它走。
 
 第一次要做三件事，都在 Firebase Console：
@@ -169,7 +170,7 @@ graphify hook status        # 看裝了沒
 
 ## 開發狀態
 
-不趕時間。目標是做完整、好維護，做到約 70–80% 再開始實際使用並依回饋迭代。
+2026-10-20 正式上線（41g），之後照她實際用出來的回報一輪一輪改。每一輪的來龍去脈在 `.scratch/<那一輪>/HANDOFF.md`。
 
 | # | | |
 |---|---|---|
@@ -228,6 +229,9 @@ graphify hook status        # 看裝了沒
 | 41i4 | iPad（2026-11-06，ADR-0173）：主畫面那一顆拍照有影像才顯示、沒影像換一組再要、再沒有退回系統相機；打開 app 不先載 Google 登入那一塊（iPad／手機／Safari 分頁改轉頁登入） | ☑ |
 | 41j | 一次性客人（2026-11-05，ADR-0172）：不是她客人的人（一次性員工券那種）也記得進來 —— 一張名字卡、不在客戶清單／壓表／問時間／試算表上、沒有額度、段標一次性不扣；健檢→二返那一串照一般客人（一次健檢欠一場二返）；日曆新增「＋ 新增一次性客人」與拍 Abovee「記成一次性客人」兩個入口（壓表不做）；客戶清單最底下「看一次性客人」、名字卡那一頁、轉成我的客戶；讀取卡片與找人的框標「一次性」 | ☑ |
 | 41k | 隨手記（2026-11-06）：複製到別天（預設連在一起，ADR-0179）、打名字跳出客戶、鍵盤不再蓋住輸入框（ADR-0181）；Android 桌面小工具「隨手記」（ADR-0180）—— 半透明的清單、勾掉 3 秒內拿得回來、＋ 浮出輸入卡、點字跳出跟網頁同一組的選單，App Distribution 只派給她 | ☑ |
+| 41l | 上 main 前最後健檢的小修（2026-11-07）：營養品提醒不能改掛別人、記一句連按只記一筆、打字時轉方向不壞版面、存二返時講「約二返」會收起來、面板拖曳不誤關、備份帶 AI 設定、部署先推規則與索引再上網頁 | ☑ |
+| 41m | 家人用別人的額度（2026-11-09，ADR-0183、0184）：記在被扣的那一位身上、多寫「誰來的」，拍 Abovee 照「實際扣課病歷號」自動填；拍 Abovee 的合併扣課照額度的分鐘、跟 Abovee 的勾不一樣就講一句（ADR-0185） | ☑ |
+| 41n | 拍 Abovee 拿一整個月的真截圖照日期重放過（2026-12-01，ADR-0186、0187）：同一格比的是同一門課、同一個品項、同一個人，拿不準的不先勾；分得出是哪一位家人；沒拍到表頭的照片讀得到；本機模擬器不推真的試算表 | ☑ |
 | 42 | 多帳號 | ☐ |
 
 第 16 步（2026-09-03）是她把自己手寫的流程筆記整份貼過來之後的三件事。
@@ -711,17 +715,38 @@ app 自己填的）、日期與課程名擠在一起。
   而那句「星期三下午不行」以前寫成一個 `blocks()` 認不得的 `kind`
   —— **一天都沒有真的擋掉，而畫面上完全看不出來**
 
-## 文件
+## 接手地圖
 
-完整的需求背景、資料模型、業務規則、名詞表都在 **[`SPEC.md`](./SPEC.md)**。
+第一次碰這個專案（人或 AI）從這裡找路。這一節只講「去哪裡看」，內容都在指過去的那一份；哪一種東西寫在哪一份，見 [`CLAUDE.md`](./CLAUDE.md)「文件分工」。
 
-改任何東西之前先讀那份。裡面有很多看起來可以簡化、但簡化之後就會壞掉的設計決定（例如：為什麼次數要等來訪完成才扣、為什麼改期不能只改日期、為什麼時段要內嵌在來訪文件裡）。
+**一定先讀的三份**：[`CLAUDE.md`](./CLAUDE.md)（規矩與索引）→ [`SPEC.md`](./SPEC.md) 要動的那一章 → [`docs/agents/lessons.md`](./docs/agents/lessons.md)（踩過的坑）。
+`SPEC.md` 裡有很多看起來可以簡化、但簡化之後就會壞掉的設計決定（例如：為什麼次數要等來訪完成才扣、為什麼改期不能只改日期、為什麼時段要內嵌在來訪文件裡）。
+
+| 我要…… | 先看 | 程式在 |
+|---|---|---|
+| 知道一個詞是什麼 | [`CONTEXT.md`](./CONTEXT.md) | — |
+| 知道為什麼這樣決定、現在還算不算數 | [`docs/adr/README.md`](./docs/adr/README.md)（索引，先看它再讀那一支） | — |
+| 改業務規則（狀態、次數、待辦、健檢那條鏈） | `SPEC.md` 4、5、7 章＋`.claude/rules/` 的 `visits`、`entitlements`、`followups`、`tasks` | `public/js/domain/`（純函式，測試在 `tests/`） |
+| 改存取、加集合或欄位 | `SPEC.md` 5 章、`.claude/rules/visit-editing.md`、`app-env.md` | `public/js/data/`（只有這裡碰 Firestore）、`firestore.rules`、`firestore.indexes.json` |
+| 改畫面 | `SPEC.md` 8 章＋`.claude/rules/` 的 `ui-layout`、`ui-patterns`、`consequences` | `public/js/ui/views/`（一頁一支）、`ui/components/`（共用的）、`public/css/` |
+| 改拍照辨識 | `.claude/rules/abovee.md`、`photos.md` | `functions/`（抄字）→ `domain/transcripts.js`、`abovee.js`、`aboveeImport.js`、`orderForm.js`、`treatmentSheets.js` → `ui/components/*Confirm.js` |
+| 改試算表 | [`sheets/README.md`](./sheets/README.md)、`.claude/rules/sheet.md` | `domain/sheetReport.js`、`data/sheetSync.js`、`sheets/readonly-report.gs` |
+| 改主檔（課程、診間、人員）或種子 | `.claude/rules/master-data.md` | `domain/masterData.js`、`seed.js`、`ui/views/masterList.js` |
+| 改壓表、誰排前面、不能的時間 | `SPEC.md` 9 章、`.claude/rules/scheduling.md` | `domain/scheduling.js`、`availability.js`、`ui/views/schedule.js`；客戶自己填的那一頁是 `public/form.html`＋`public/js/form/` |
+| 改隨手記、Android 小工具 | `.claude/rules/notes.md`、`.scratch/notes-widget/HANDOFF.md` | `domain/notes.js`、`android/`（規則兩份，`tests/fixtures/notes-parity.json` 盯著一樣） |
+| 看一種課會長出哪些待辦 | [`docs/課程與待辦對照表.md`](./docs/課程與待辦對照表.md) | — |
+| 跑測試、挑 E2E | `CLAUDE.md`「測試怎麼跑」、`.claude/rules/e2e.md` | `tests/`、`tests-e2e/`（`related.js` 決定挑哪幾支） |
+| 部署、staging、備份還原 | [`docs/STAGING.md`](./docs/STAGING.md) | `.github/workflows/`、`scripts/` |
+| 看改這裡會牽連到哪 | `.claude/skills/ripple-check/SKILL.md` | CodeGraph、graphify、ast-grep |
+| 查以前某一輪做了什麼、她怎麼說 | `.scratch/<那一輪>/HANDOFF.md`（issue 的狀態看每一支的 `Status:`） | — |
+| 月底對帳、整理客戶時間、代她點 staging | `.claude/skills/` 的 `month-end-reconciliation`、`customer-availability-sheet`、`browser-manual-test` | 各自的 `scripts/` |
+| 真的資料（截圖、備份、名單、她的決定、還沒做的事） | 不在這個 repo。只在她的電腦上的私人資料夾，入口 `.local/知識庫/00-先讀這個.md` | — |
 
 ## 隱私
 
 資料含客戶健康資訊。
 
-**Repo 私有不等於網站私有** —— 部署出去的站是公開網址，前端程式碼人人可看。真正的防線是 Firebase Auth + Firestore Security Rules，判準只有一條：沒登入的人查不到任何一筆資料。
+**這個 repo 是公開的，部署出去的站也是公開網址** —— 程式碼人人可看。真正的防線是 Firebase Auth + Firestore Security Rules，判準只有一條：沒登入的人查不到任何一筆資料。
 
 - Firebase 前端 config 可以 commit，那不是密鑰
 - **Service account 金鑰、任何含真實客戶資料的匯出檔或截圖，絕對不能 commit** —— 進了 git 歷史就拿不掉了

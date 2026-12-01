@@ -5,7 +5,7 @@
 推翻一部分：`domain/contraindications.js` 的 `contraindicationHints()` 與 `domain/mergeImport.js` 裡「**只提示，不自動填 flags**」那一條
 延伸：[ADR-0074](./0074-a-contraindication-warns-it-does-not-block.md)（警示不擋任何東西）、
 [ADR-0076](./0076-a-memo-can-hang-on-a-partner.md)（合作機構）、
-[ADR-0002](./0002-app-is-a-recorder-not-a-judge.md)（app 是記錄者不是判斷者）
+[ADR-0002](./0002-app-records-decisions-it-does-not-make-them.md)（app 是記錄者不是判斷者）
 
 ## 背景
 

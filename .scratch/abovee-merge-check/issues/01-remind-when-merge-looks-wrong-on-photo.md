@@ -1,6 +1,6 @@
 # 拍 Abovee：看起來是合併扣課卻沒勾、勾了卻不像，要提醒
 
-Status: in-progress（2026-11-09 kickoff：拆成 `.scratch/family-merge-round/issues/05、06`；她選「照額度的分鐘＋講一句」，見那一份 spec.md）
+Status: done（在 `.scratch/family-merge-round/`，PR #238，2026-11-09 上 main #241；原本：2026-11-09 kickoff：拆成 `.scratch/family-merge-round/issues/05、06`；她選「照額度的分鐘＋講一句」，見那一份 spec.md）
 動工前先讀：`public/js/domain/aboveeImport.js` 的 `mergeRows()`、`looksMerged()`、`obviousEntitlement()`、`claimHalves()`、
 `warningsByRow()`／`mustSee()`／`problemsPage()`；`.claude/rules/abovee.md`「拍 Abovee 記很多段」；
 ADR-0123（合併扣課怎麼認）、ADR-0170（「發現問題」那一頁）；`CONTEXT.md`「合併扣課」
