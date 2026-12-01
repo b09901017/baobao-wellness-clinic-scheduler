@@ -176,6 +176,7 @@ export function assemble(files, { month, verify = null, from = null, to = null, 
       if (!v) { r.verify = { ok: false, bad: ['沒有驗證'] }; continue; }
       const bad = Object.entries(v.cells ?? {}).filter(([, c]) => !c.ok).map(([k]) => k);
       if (v.deductInk) bad.push('合併扣課那幾欄有字沒抄到');
+      for (const f of v.missedInk ?? []) bad.push(`${COLUMNS[KEYS.indexOf(f)] ?? f}那一欄有字沒抄到`);
       cells += Object.keys(v.cells ?? {}).length;
       ok += Object.values(v.cells ?? {}).filter((c) => c.ok).length;
       // 像素說了算：吻合的那一格一律換成像素認的字 —— 抄錯的換掉（`fixedFrom`），打了 ?? 而其實抄對的把 ?? 拿掉

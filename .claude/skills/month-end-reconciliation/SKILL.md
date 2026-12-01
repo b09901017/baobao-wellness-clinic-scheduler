@@ -51,7 +51,8 @@ description: >
 ```
 .local/references/月底對帳/
   README.md            給她看的：怎麼放截圖、怎麼叫你
-  校正/                字型、字級、色調（profile.json、lut.npy）。同樣縮放的截圖每個月沿用
+  校正/                字型、字級、色調（profile.json、lut.npy）。同樣縮放的截圖每個月沿用；
+                       底下每個資料夾是另一種縮放（比例庫，見「一頁 25 筆的縮小截圖」）
   2026-10/
     截圖/              她放的 Abovee 截圖（檔名照時間排，例：01-05.png、05-06.png…）
     結果/              對帳結果-2026-10.html ← 她看這一個
@@ -112,6 +113,7 @@ S=.claude/skills/month-end-reconciliation/scripts
 node $S/run.mjs --month $M                     # 正式站；--project staging 對 staging
 # 她說整個月都截了（截圖上沒拍到「共 N 筆」）：  … --complete yes
 # 只截了一段：  node $S/run.mjs --month $M --from 2026-10-01 --to 2026-10-20
+# 縮放跟以前不一樣（例：一頁 25 筆）：  … --library yes --more-vocab yes   （見「一頁 25 筆的縮小截圖」）
 ```
 
 它依序做：快照（只讀）→ 合成抄本（`assemble.mjs`：兩張重疊的列去掉、**兩張一模一樣的只算一次**、日期順序、同一個病歷號只對一個名字）→
@@ -197,7 +199,7 @@ ClearType 的黑字每個邊緣像素都偏紅或偏藍，**判斷「這一塊�
 | `scripts/assemble.mjs` | 抄本 → `abovee.json`；免費的檢查；`--verify` 套上逐像素的結果（像素認出的字蓋掉抄的） |
 | `scripts/snapshot.mjs` | Firestore 唯讀快照（正式站、staging、模擬器） |
 | `scripts/vocab.mjs` | 逐像素驗證的候選字：app 的名字、病歷號（補滿 8 位）、主檔上 Abovee 的寫法 |
-| `scripts/pixel_verify.py` | `calibrate`（字型、字級、色調）／`verify`（每一格重畫、在那一列裡找吻合的那一塊；徽章看顏色） |
+| `scripts/pixel_verify.py` | `calibrate`（字型、字級、色調）／`verify`（每一格重畫、在那一列裡找吻合的那一塊；徽章看顏色）／`pick`（比例庫每一格試日期那一欄） |
 | `scripts/reconcile.mjs` | 比對本體：組 app 要的資料、叫 `readAbovee()`／`absentFromPhoto()`／`counts()`／`syncBundle()`、分類、數次數 |
 | `scripts/report.mjs` | 比對結果 → 那一頁（一個離線打得開的 HTML） |
 | `scripts/look.mjs` | 那一頁截桌機與手機兩張、量橫向捲動與錯誤 |
@@ -206,6 +208,27 @@ ClearType 的黑字每個邊緣像素都偏紅或偏藍，**判斷「這一塊�
 
 `reconcile.mjs` 讀 app 的 domain（`public/js/domain/`）。那幾支改了回傳的形狀，`tests/month-end-reconciliation.test.js` 會紅 ——
 那支測試用假資料把比對整支跑一次（乾淨的一個月 0 件、四種最常見的不一樣各分對類）。
+
+## 一頁 25 筆的縮小截圖、比例庫（2026-12-01）
+
+她從信裡寄來的整頁截圖（「每頁 25 筆」、瀏覽器約 67% 縮放、每頁都連表頭和「共 N 筆」）：Outlook **沒有再縮一次**
+（分隔線是乾淨的 1px、ClearType 彩邊完整；寬度每張不一樣只是她框的範圍不同）。字型微軟正黑體 UI、字級 8.00。
+
+- **比例庫**在 `.local/references/月底對帳/校正/`：`校正/` 本身是一格（90%、10.66），底下每個有 `profile.json`＋`lut.npy` 的資料夾是另一格，
+  名字是「字型-字級-列高」（例：`微軟正黑體UI-8.00-列高<N>/`），每一格的 `README.md` 一行一批（哪一批、一頁幾筆、吻合幾格）。
+- 跑法：`node $S/run.mjs --month $M --library yes --more-vocab yes`（再加 `--until verify` 就只做到逐像素）。
+  `--library yes` 每一張先拿日期那一欄把每一格試一遍（`pixel_verify.py pick`，九成以上吻合才算），同一格的那幾張一起驗、
+  每一組自己一個工作資料夾（`pxx-<格>`：pxx 的圖片快取只認檔名，兩個月的 `01.png` 共用一個資料夾會讀到別張）；
+  **都不合的才重新校正**，成功就存成新的一格（`--save-cell`，舊的格子一個都不蓋），失敗就停下來 —— 照 pixel-exact skill 的第 2 步手動校。
+  同一個月不同張可以用不同格。要手動加一格：在 `校正/` 底下開一個資料夾放 `profile.json`、`lut.npy`、一行 `README.md`。
+- `--more-vocab yes`：以前驗證過的抄錄（每個月的 `abovee.json`、`abovee-*/擷取/`、`chart-numbers.json`、`staff-names.json`）也當候選字 ——
+  app 裡沒有的人（體驗、別人的客人）只有這樣才有候選。抄字時名字看不清楚就照病歷號在 app 快照裡的名字抄（打 `??`），像素會認。
+- 同一個月以前驗過的抄本也可以當這一批的抄字：照順序每 25 列切一頁寫成 TSV（2026-12-01 的 10 月就是這樣，1,463 格一格都沒換）。
+- 縮這麼小時踩到的（都已經修進程式）：按鈕只有 16px 寬（`tidy.mjs` 以前只認 18～26）、鉛筆只露出 x=14 那一條邊；
+  日期與時段只隔 8px，還沒校正時預設的欄間距 10 會把兩格黏成一塊（`pick_col_gap()`）；「中心紀錄」排在課程與合併扣課中間 ——
+  合併扣課那三欄改照**表頭**的位置找（`deduct_from()`）；關係「兄弟姊妹」在窄欄裡折成兩行（`wrapped_match()`）。
+- 有表頭的截圖多一道檢查（`missed_ink()`）：抄本空著、那一欄卻有字 → 那一列不算驗證過（`預約來源那一欄有字沒抄到`）。
+  空著的格子以前不驗證，漏抄「體驗」會照正式課算。
 
 ## 2026-11-09 全部重對（5～10 月）學到的
 

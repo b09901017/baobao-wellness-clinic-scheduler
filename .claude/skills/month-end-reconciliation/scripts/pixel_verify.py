@@ -3,6 +3,10 @@
 #   python pixel_verify.py calibrate --shots <截圖資料夾> --abovee <abovee-抄的.json> --work <工作目錄> [--shared <共用校正資料夾>]
 #   python pixel_verify.py verify    --shots <截圖資料夾> --abovee <abovee-抄的.json> --work <工作目錄> --out <逐像素.json>
 #                                    [--shared <共用校正資料夾>] [--vocab <候選字.json>]
+#   python pixel_verify.py pick      --shots … --abovee … --work <工作目錄> --library <校正資料夾> --out <挑校正.json>
+#                                    比例庫：每一格校正（`校正/` 本身與底下每個有 profile.json 的資料夾）拿日期那一欄試一次，
+#                                    每一張挑吻合最多的那一格（九成以上才算）
+#   calibrate 多兩個選項：--save-cell <校正資料夾> 成功就存成比例庫的新一格（字型-字級-列高），--cell-out <檔> 寫那一格的路徑
 #
 # 渲染、比對、校正全部用 pixel-exact-screenshot-extraction 那一支 skill 的 pxx（同一個 repo 裡）。這裡只多做三件事：
 #
@@ -27,6 +31,10 @@ FIELDS = ['date', 'time', 'name', 'chartNo', 'course', 'merged', 'actualChartNo'
 DEDUCT = ['merged', 'actualChartNo', 'relation']
 EXACT, CLOSE, LOCAL_OK = 1.1, 1.6, 2.0
 PER_SHOT = {}
+# 每張圖的表頭那一條（有拍到才有）：(y0, y1)。合併扣課那三欄照表頭的位置找（見 deduct_from()）
+HEADERS = {}
+# 會折成兩行的欄（2026-12-01 那一批：關係「兄弟姊妹」在窄欄裡折成「兄弟姊／妹」）
+WRAP_FIELDS = ('merged', 'relation', 'source', 'room', 'resource')
 
 
 def setup(work, shared):
@@ -60,6 +68,7 @@ def shot_rows(stem, n_expected):
     fills = [badge_fill(a, y0, y1) for y0, y1 in bands]
     medf = float(np.median(fills))
     while len(bands) > n_expected and fills[0] < 0.4 * medf:
+        HEADERS[stem] = bands[0]
         bands, fills = bands[1:], fills[1:]
     while len(bands) > n_expected and fills[-1] < 0.4 * medf:
         bands, fills = bands[:-1], fills[:-1]
@@ -72,6 +81,10 @@ def shot_rows(stem, n_expected):
         bands = bands[1:] if ht <= hb else bands[:-1]
     if len(bands) != n_expected:
         return a, None, '切出 %d 列，抄本是 %d 列' % (len(bands), n_expected)
+    # 表頭：第一列資料上面緊貼著的那一條、沒有狀態徽章的（矮的表頭會被上面「矮的先拿掉」那一段拿掉，一樣要記）
+    above = [(y0, y1) for y0, y1 in grid.bands(a) if y1 < bands[0][0] and y1 - y0 + 1 >= 12]
+    if stem not in HEADERS and above and above[-1][1] >= bands[0][0] - 3 and badge_fill(a, *above[-1]) < 0.4 * medf:
+        HEADERS[stem] = above[-1]
     return a, bands, None
 
 
@@ -202,6 +215,71 @@ def _match_obs(o, pats):
     return best
 
 
+def lines_of(p):
+    """一塊觀測切成一行一行（中間整條沒墨的像素列就是行距）；只有一行回 None。"""
+    import numpy as np
+    from pxx.conf import P
+    from pxx.grid import trim
+    rows = (np.abs(p).max(axis=2) > P['ink_th']).any(axis=1)
+    out, y = [], 0
+    while y < len(rows):
+        if not rows[y]:
+            y += 1; continue
+        y0 = y
+        while y < len(rows) and rows[y]:
+            y += 1
+        t = trim(p[y0:y])
+        if t is not None:
+            out.append(t)
+    return out if len(out) >= 2 else None
+
+
+def splits(text, k):
+    """一個字串切成 k 段（每段至少一個字，頭尾的空白拿掉）—— 折行的每一種切法。"""
+    if k == 1:
+        return [[text]]
+    out = []
+    for i in range(1, len(text)):
+        a = text[:i].rstrip()
+        if not a:
+            continue
+        for rest in splits(text[i:].lstrip(), k - 1):
+            if all(rest):
+                out.append([a] + rest)
+    return out
+
+
+def wrapped_match(seg, text, pats):
+    """折成好幾行的格子：每一種切法、每一行都要吻合（< EXACT、區域 ≤ LOCAL_OK）。回 (最差的整格誤差, 最差的區域誤差) 或 None。"""
+    ls = lines_of(seg['obs'])
+    if not ls:
+        return None
+    best = None
+    for parts in splits(text, len(ls)):
+        if not all(t in pats for t in parts):
+            continue
+        es = [_match_obs(o, pats[t]) for o, t in zip(ls, parts)]
+        e, loc = max(x[0] for x in es), max(x[1] for x in es)
+        if e < EXACT and loc <= LOCAL_OK and (best is None or e < best[0]):
+            best = (e, loc)
+    return best
+
+
+def deduct_from(a, stem, segs, src_j):
+    """合併扣課那三欄從哪個 x 開始：表頭上跟「預約來源」那一格對齊的那一塊往前數第三塊（合併扣課、實際扣課病歷號、關係）。
+    2026-12-01 那一批的版面「中心紀錄」在課程與合併扣課中間，課程與預約來源之間有字不一定是漏抄。
+    沒拍到表頭、或表頭對不起來回 None（照以前：課程與預約來源之間都算）。"""
+    if stem not in HEADERS:
+        return None
+    y0, y1 = HEADERS[stem]
+    hs, _ = segments(a, y0, y1)
+    x = segs[src_j]['x0']
+    h = next((i for i, g in enumerate(hs) if abs(g['x0'] - x) <= 3), None)
+    if h is None or h < 3:
+        return None
+    return hs[h - 3]['x0'] - 3
+
+
 # ---------- 徽章的顏色 ----------
 
 def badge_color(seg):
@@ -260,6 +338,29 @@ def anchors_from(shots, rows_by_shot, limit_shots=3):
     return out
 
 
+def pick_col_gap(recs_by_shot):
+    """切錨點之前先挑欄間距（墨跡之間空幾個像素以上算兩欄）。還沒有校正時用的是預設的 10，
+    而 2026-12-01 那一批（一頁 25 筆、縮得比 90% 小）日期與時段只隔 8px —— 兩格黏成一塊，
+    錨點的寬度全錯，字級粗估離正確值很遠、每個字級都擬不出色調。
+    判法：日期那一塊的寬度幾乎都一樣（≥ 九成在 ±1 以內），而且比時段那一塊窄（黏在一起時「時段」是下一欄的名字）。"""
+    from pxx import conf
+    first = conf.P['col_gap']
+    for gap in dict.fromkeys([first, 6, 4]):
+        conf.P['col_gap'] = gap
+        A = anchors_from(None, recs_by_shot, limit_shots=1)
+        d = [o.shape[1] for o, t in A if len(t) == 10]
+        tm = [o.shape[1] for o, t in A if len(t) != 10]
+        if not d or not tm:
+            continue
+        mode = max(set(d), key=d.count)
+        if sum(abs(w - mode) <= 1 for w in d) >= 0.9 * len(d) and mode < sorted(tm)[len(tm) // 2]:
+            if gap != first:
+                print('欄間距 %d → %d（日期與時段黏在一起了）' % (first, gap), flush=True)
+            return gap
+    conf.P['col_gap'] = first
+    return first
+
+
 # Abovee 的字型不是固定的：2026-10 那兩批是 Noto Sans TC，2026-11-04 那一批換成微軟正黑體 UI（同樣 90% 縮放，
 # 日期那一格寬 55→57、高 9→8）。校正先照 `--font` 試，對不上再試這幾個。
 FONT_TRIES = ["'Noto Sans TC'", "'Microsoft JhengHei UI'", "'Microsoft JhengHei'"]
@@ -276,6 +377,8 @@ def cmd_calibrate(opt, recs_by_shot):
     import calibrate as cal
     from pxx import conf
     from pxx.conf import phases
+    gap = pick_col_gap(recs_by_shot)
+    conf.save(col_gap=gap)
     A = anchors_from(opt.shots, recs_by_shot, limit_shots=1)
     if len(A) < 6:
         A = anchors_from(opt.shots, recs_by_shot, limit_shots=3)
@@ -320,7 +423,7 @@ def cmd_calibrate(opt, recs_by_shot):
         print('校正失敗：%s 每一個字級都擬不出色調。照 pixel-exact-screenshot-extraction 的第 2 步手動校。' % font)
         return 1
     ok, em = best
-    conf.save(font=font, em=em, col_gap=6 if em < 11.5 else 10)   # 90% 縮放時欄跟欄比較近
+    conf.save(font=font, em=em, col_gap=min(gap, 6 if em < 11.5 else 10))   # 90% 縮放時欄跟欄比較近
     with contextlib.redirect_stdout(io.StringIO()):
         cal.cmd_lut([])
     print('細：%s，字級 %.2f，錨點 %d/%d 吻合' % (font, em, ok, len(A)), flush=True)
@@ -332,6 +435,92 @@ def cmd_calibrate(opt, recs_by_shot):
         for f in ('profile.json', 'lut.npy'):
             shutil.copy(os.path.join(os.environ['PXX_WORK'], f), os.path.join(opt.shared, f))
         print('校正存了一份到 %s（下次同樣縮放的截圖直接用）' % opt.shared)
+    if opt.save_cell:
+        save_cell(opt, recs_by_shot, font, em, ok, len(A))
+    return 0
+
+
+FONT_NAMES = {"'Microsoft JhengHei UI'": '微軟正黑體UI', "'Microsoft JhengHei'": '微軟正黑體', "'Noto Sans TC'": 'NotoSansTC'}
+
+
+def save_cell(opt, recs_by_shot, font, em, ok, n):
+    """比例庫的新一格：`<校正>/<字型>-<字級>-列高<N>/`（profile.json、lut.npy、README.md 一行）。名字撞到別格就加 -2、-3。
+    已經有的格子一個都不蓋。"""
+    import datetime
+    stem = list(recs_by_shot)[0]
+    _, bands, _ = shot_rows(stem, PER_SHOT.get(stem + '.png', len(recs_by_shot[stem])))
+    hs = sorted(y1 - y0 + 1 for y0, y1 in bands) if bands else [0]
+    base = '%s-%.2f-列高%d' % (FONT_NAMES.get(font, font.strip("'" + '"').replace(' ', '')), em, hs[len(hs) // 2])
+    name, k = base, 1
+    while os.path.exists(os.path.join(opt.save_cell, name)):
+        k += 1
+        name = '%s-%d' % (base, k)
+    cell = os.path.join(opt.save_cell, name)
+    os.makedirs(cell)
+    for f in ('profile.json', 'lut.npy'):
+        shutil.copy(os.path.join(os.environ['PXX_WORK'], f), os.path.join(cell, f))
+    with open(os.path.join(cell, 'README.md'), 'w', encoding='utf-8') as fh:
+        fh.write('%s 從 %s 的 %s.png 校出來：%s、字級 %.2f、列高 %d、錨點 %d/%d 吻合\n' % (
+            datetime.date.today().isoformat(), '/'.join(os.path.abspath(opt.abovee).replace(os.sep, '/').split('/')[-3:-1]), stem,
+            FONT_NAMES.get(font, font), em, hs[len(hs) // 2], ok, n))
+    if opt.cell_out:
+        open(opt.cell_out, 'w', encoding='utf-8').write(cell)
+    print('存成比例庫的新一格：%s' % name)
+
+
+def library_cells(root):
+    """比例庫的每一格：`校正/` 本身（有 profile.json 的話）與底下每一層有 profile.json 的資料夾。"""
+    out = []
+    for d, subs, files in os.walk(root):
+        subs.sort()
+        if 'profile.json' in files and 'lut.npy' in files:
+            out.append(d)
+    return out
+
+
+def date_seg(segs):
+    """一列裡日期那一塊：狀態徽章（比字高很多）後面第一塊。"""
+    if not segs:
+        return None
+    text_h = sorted(g['obs'].shape[0] for g in segs)[len(segs) // 2]
+    texty = segs[1:] if segs[0]['obs'].shape[0] >= 1.6 * text_h else segs
+    return texty[0] if texty else None
+
+
+def cmd_pick(opt, recs_by_shot):
+    """比例庫裡每一格拿日期那一欄試（每個日期在 64 個起始位置上畫），每一張挑吻合最多的那一格。
+    九成以上的列吻合才算那一格合；都不合的那幾張是 null（要重新校正）。"""
+    import numpy as np
+    from pxx import conf, match
+    cells = library_cells(opt.library)
+    dates = sorted({clean(r.get('date')) for recs in recs_by_shot.values() for r in recs if len(clean(r.get('date'))) == 10})
+    res = []
+    for cell in cells:
+        prof = json.load(open(os.path.join(cell, 'profile.json'), encoding='utf-8'))
+        conf.P.clear(); conf.P.update(conf.DEFAULTS); conf.P.update(prof)
+        match._lut[0] = np.load(os.path.join(cell, 'lut.npy'))
+        pats = patterns(dates)
+        per = {}
+        for stem, recs in recs_by_shot.items():
+            a, bands, why = shot_rows(stem, PER_SHOT.get(stem + '.png', len(recs)))
+            ok = 0
+            for r in ([] if why else recs):
+                y0, y1 = bands[r['row'] - 1]
+                g = date_seg(segments(a, y0, y1)[0])
+                d = clean(r.get('date'))
+                if g is not None and d in pats and match_seg(g, pats[d])[0] < EXACT:
+                    ok += 1
+            per[stem + '.png'] = [ok, len(recs)]
+        res.append(dict(dir=cell, font=prof.get('font'), em=prof.get('em'), perShot=per))
+        print('  %s：%s' % (os.path.relpath(cell, opt.library), '、'.join('%s %d/%d' % (k, v[0], v[1]) for k, v in per.items())), flush=True)
+    pick = {}
+    for stem, recs in recs_by_shot.items():
+        shot = stem + '.png'
+        best = max(res, key=lambda c: c['perShot'][shot][0]) if res else None
+        pick[shot] = best['dir'] if best and best['perShot'][shot][0] >= 0.9 * len(recs) else None
+    json.dump(dict(cells=res, pick=pick), open(opt.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    hit = sum(1 for v in pick.values() if v)
+    print('比例庫 %d 格：%d 張找到合的那一格、%d 張要重新校正' % (len(cells), hit, len(pick) - hit))
     return 0
 
 
@@ -363,6 +552,14 @@ def cmd_verify(opt, recs_by_shot):
             texts.update(clean(r.get(f)) for f in FIELDS)
     for words in vocab.values():
         texts.update(words)
+    # 會折行的欄：抄到的字與那一欄的候選，每一種切成兩三行的切法也畫
+    for recs in recs_by_shot.values():
+        for r in recs:
+            for f in WRAP_FIELDS:
+                v = clean(r.get(f))
+                for k in (2, 3):
+                    for parts in splits(v, k) if len(v) >= k else []:
+                        texts.update(parts)
     texts.discard('')
     print('要畫 %d 個不同的字串（每個 64 個起始位置）' % len(texts), flush=True)
     pats = patterns(sorted(texts))
@@ -396,9 +593,15 @@ def cmd_verify(opt, recs_by_shot):
                 cand = [(j, g) for j, g in enumerate(segs) if g['x0'] > cursor and j not in used]
                 res = best_in(cand, pats.get(seen, [])) if seen else None
                 cell = dict(value=seen)
+                wrap = None
+                if not (res and res[1] < CLOSE and res[2] <= LOCAL_OK) and f in WRAP_FIELDS and seen:
+                    wrap = next(((j, w) for j, g in cand for w in [wrapped_match(g, seen, pats)] if w), None)
                 if res and res[1] < CLOSE and res[2] <= LOCAL_OK:
                     j, e, loc = res
                     cell.update(ok=True, err=round(e, 2), local=round(loc, 2), x=[segs[j]['x0'], segs[j]['x1']])
+                elif wrap:
+                    j, (e, loc) = wrap
+                    cell.update(ok=True, wrapped=True, err=round(e, 2), local=round(loc, 2), x=[segs[j]['x0'], segs[j]['x1']])
                 else:
                     # 抄的字對不上：同一欄的候選裡找剛好一個吻合的
                     alts = []
@@ -424,14 +627,21 @@ def cmd_verify(opt, recs_by_shot):
                 rec['cells'][f] = cell
             # 合併扣課那三欄：課程與預約來源之間有沒抄到的墨
             if 'course' in where and 'source' in where:
-                between = [j for j in range(where['course'] + 1, where['source']) if j not in used]
+                lo = deduct_from(s['a'], stem, segs, where['source'])
+                between = [j for j in range(where['course'] + 1, where['source']) if j not in used and (lo is None or segs[j]['x0'] >= lo)]
                 if between:
                     rec['notes'].append('課程與預約來源之間有 %d 塊沒對到的字（合併扣課、實際扣課病歷號、關係那幾欄可能漏抄）' % len(between))
                     rec['deductInk'] = True
+            rec['_segx'] = [g['x0'] for g in segs]
             # 日期、時段、姓名之間不該有別的東西
             order = [where.get(f) for f in ('date', 'time', 'name') if f in where]
             if len(order) == 3 and any(j not in used for j in range(order[0], order[2])):
                 rec['notes'].append('日期與姓名之間有沒對到的字')
+    for stem, s in shots.items():
+        if not s['why']:
+            missed_ink(s['a'], stem, [r for r in out_rows if os.path.splitext(r['src'])[0] == stem])
+    for r in out_rows:
+        r.pop('_segx', None)
     badges, centers = check_badges(badge_rows)
     for rec in out_rows:
         key = '%s#%d' % (rec['src'], rec['row'])
@@ -450,12 +660,42 @@ def cmd_verify(opt, recs_by_shot):
                             cells=total, ok=ok, fixed=fixed, stats=synth.stats() if hasattr(synth, 'stats') else None),
                   rows=out_rows)
     json.dump(result, open(opt.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-    bad_rows = [r for r in out_rows if not all(c.get('ok') for c in r['cells'].values()) or r.get('deductInk')]
+    bad_rows = [r for r in out_rows if not all(c.get('ok') for c in r['cells'].values()) or r.get('deductInk') or r.get('missedInk')]
     print('逐像素：%d/%d 格吻合（其中 %d 格抄錯、像素認出了正確的字）；%d 列有沒驗證過的格子' % (ok, total, fixed, len(bad_rows)))
     for r in bad_rows:
         bad = [f for f, c in r['cells'].items() if not c.get('ok')]
         print('  %s 第 %d 列：%s%s' % (r['src'], r['row'], '、'.join(bad), ('；' + '；'.join(r['notes'])) if r['notes'] else ''))
     return 0
+
+
+def missed_ink(a, stem, rows):
+    """有拍到表頭的那幾張：抄本空著、那一欄卻有字（漏抄）。抄本空著的格子本來不驗證 —— 預約來源漏抄「體驗」就會照正式課算。
+    一欄在哪裡看表頭：每一塊字的左邊跟表頭那一欄的字對齊（Abovee 的欄位都靠左）。哪一欄是哪個欄位，
+    看這一張吻合的格子落在哪一欄（多數決），不用讀表頭的字。只看抄的那幾欄；身份別、電話、中心紀錄這種不抄的欄不管。"""
+    import collections
+    if stem not in HEADERS:
+        return
+    y0, y1 = HEADERS[stem]
+    hs = [g['x0'] for g in segments(a, y0, y1)[0]]
+    col = lambda x: next((i for i, h in enumerate(hs) if abs(h - x) <= 3), None)
+    votes = collections.defaultdict(collections.Counter)
+    for r in rows:
+        for f, c in r['cells'].items():
+            if f in FIELDS and c.get('ok') and c.get('x'):
+                h = col(c['x'][0])
+                if h is not None:
+                    votes[f][h] += 1
+    at = {f: v.most_common(1)[0][0] for f, v in votes.items()}
+    # 合併扣課那三欄是「預約來源」前面那三欄（大多數月份整欄空著，投不出票）
+    if 'source' in at and at['source'] >= 3:
+        for k, f in enumerate(DEDUCT):
+            at.setdefault(f, at['source'] - 3 + k)
+    for r in rows:
+        segx = r.get('_segx') or []
+        miss = [f for f, h in at.items() if f not in r['cells'] and any(abs(x - hs[h]) <= 3 for x in segx)]
+        if miss:
+            r['missedInk'] = miss
+            r['notes'].append('抄本空著、截圖那一欄有字：%s' % '、'.join(miss))
 
 
 def best_in(cand, pats):
@@ -476,7 +716,7 @@ def best_in(cand, pats):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['calibrate', 'verify'])
+    ap.add_argument('cmd', choices=['calibrate', 'verify', 'pick'])
     ap.add_argument('--shots', required=True)
     ap.add_argument('--abovee', required=True)
     ap.add_argument('--work', required=True)
@@ -484,8 +724,13 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--vocab')
     ap.add_argument('--font', default="'Noto Sans TC'")
+    ap.add_argument('--library')
+    ap.add_argument('--save-cell', dest='save_cell')
+    ap.add_argument('--cell-out', dest='cell_out')
     opt = ap.parse_args()
     setup(opt.work, opt.shared)
+    if opt.cmd == 'pick' and not (opt.library and opt.out):
+        print('pick 要 --library 與 --out'); return 2
     if opt.cmd == 'verify' and not os.path.exists(os.path.join(opt.work, 'profile.json')):
         print('還沒有校正（工作目錄與 --shared 都沒有 profile.json）—— 先跑 calibrate。')
         return 3
@@ -501,6 +746,8 @@ def main():
     try:
         if opt.cmd == 'calibrate':
             return cmd_calibrate(opt, recs_by_shot)
+        if opt.cmd == 'pick':
+            return cmd_pick(opt, recs_by_shot)
         if not opt.out:
             print('verify 要 --out'); return 2
         return cmd_verify(opt, recs_by_shot)

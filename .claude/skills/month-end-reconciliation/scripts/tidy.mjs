@@ -6,7 +6,9 @@
 // 1. 底部的橫向捲軸＋分頁那一條（「共 N 筆，第 N / M 頁」連下拉選單）裁掉：切列時會被當成一列資料。
 // 2. 左邊每一列的鉛筆按鈕裁掉（有才裁 —— 100% 那一批沒截到它）：校正會把它當成狀態徽章、拿徽章當日期比。
 // 3. 名字後面那顆藍色方塊按鈕塗成底色：90% 時它跟名字只隔 1～2px，切塊會把兩個切成同一塊。
-//    認法：兩條等高（≥ 15px）、相距 18～26px 的純藍直邊（約 (0,100,255)）＝一顆按鈕，只塗那個框，字一個像素都不動。
+//    認法：兩條等高（≥ 15px）、相距 12～26px 的純藍直邊（約 (0,100,255)）＝一顆按鈕，只塗那個框，字一個像素都不動。
+//    （90% 縮放是 18～26；2026-12-01 那一批一頁 25 筆、縮得更小，按鈕只有 16px 寬 —— 以前認不出來，
+//    鉛筆只裁掉一半、剩下的半顆被當成狀態徽章，校正拿徽章當日期比，整批校不起來。）
 //    塗的是按鈕右邊那一格的底色（灰底的列塗成純白，本身就變成一塊「墨」）。
 // 輸出檔名跟原檔一樣；只印尺寸與數字。
 import { createRequire } from 'node:module';
@@ -59,14 +61,15 @@ for (const f of readdirSync(src).filter((x) => x.toLowerCase().endsWith('.png') 
   }
   const pairs = [];
   for (const a of runs) {
-    const b = runs.find((r) => r.x - a.x >= 18 && r.x - a.x <= 26 && Math.abs(r.y0 - a.y0) <= 1 && Math.abs(r.y1 - a.y1) <= 1);
+    const b = runs.find((r) => r.x - a.x >= 12 && r.x - a.x <= 26 && Math.abs(r.y0 - a.y0) <= 1 && Math.abs(r.y1 - a.y1) <= 1);
     if (b) pairs.push([a, b]);
   }
   // 鉛筆：最左邊那一欄（x < 60）的按鈕 —— 裁到它右邊再空 5px
   const lefts = pairs.filter(([a]) => a.x < 60);
   // 鉛筆只露出右邊那一條藍邊（截圖從按鈕中間開始，2026-11-09 補截的那幾張）：成對認不出來，
-  // 但那一條會被切成一塊高高的「墨」、被當成狀態徽章拿去比顏色 —— 貼著左邊（x < 12）、至少兩列都有的直邊也裁掉
-  const slivers = runs.filter((r) => r.x < 12);
+  // 但那一條會被切成一塊高高的「墨」、被當成狀態徽章拿去比顏色 —— 貼著左邊（x < 26，按鈕最寬就這麼寬）、至少兩列都有的直邊也裁掉
+  // （以前是 x < 12；2026-12-01 那一批第 3 張從鉛筆中間開始截、右邊那一條在 x=14）
+  const slivers = runs.filter((r) => r.x < 26);
   const sliverRows = new Set(slivers.map((r) => r.y0));
   const left = lefts.length >= 2 ? Math.max(...lefts.map(([, b]) => b.x)) + 5
     : sliverRows.size >= 2 ? Math.max(...slivers.map((r) => r.x)) + 5 : 0;

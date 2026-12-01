@@ -29,5 +29,55 @@ const course = uniq([...aliases(snap.master.courses), ...aliases(snap.master.ivP
 const resource = uniq([...aliases(snap.master.staff), ...(snap.master.staff ?? []).filter(alive).map((s) => s.shortName)]);
 const room = uniq(aliases(snap.master.rooms));
 
-writeFileSync(out, JSON.stringify({ name, chartNo, course, resource, room }, null, 1));
-console.log(JSON.stringify({ name: name.length, chartNo: chartNo.length, course: course.length, resource: resource.length, room: room.length }));
+const v = { name, chartNo, course, resource, room };
+
+// --refs <.local/references>：再加以前驗證過的抄錄裡出現過的字（2026-12-01：app 裡沒有的人 —— 體驗、別人的客人 ——
+// 只有這樣才有候選）。來源：每個月的 `月底對帳/<月>/過程*/abovee.json`、`abovee-*/擷取/*.json`、
+// `chart-numbers.json`（名字 → 病歷號）、`staff-names.json`（人員）。照樣只是候選，吻合與否看像素。
+const refs = process.argv.indexOf('--refs') > 0 ? resolve(process.argv[process.argv.indexOf('--refs') + 1]) : null;
+if (refs) {
+  const { existsSync, readdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const add = (k, x) => {
+    const s = String(x ?? '').replace(/\?\?/g, '').trim();
+    if (s && s !== '-' && !v[k].includes(s)) v[k].push(s);
+  };
+  for (const k of ['source', 'relation', 'actualChartNo']) v[k] = [];
+  const KEY = { name: 'name', chartNo: 'chartNo', course: 'course', resource: 'resource', room: 'room', source: 'source',
+    relation: 'relation', actualChartNo: 'actualChartNo', 姓名: 'name', 病歷號: 'chartNo', 課程: 'course', 服務資源: 'resource',
+    診間: 'room', 預約來源: 'source', 關係: 'relation', 實際扣課病歷號: 'actualChartNo' };
+  const walk = (x) => {
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (!x || typeof x !== 'object') return;
+    for (const [k, val] of Object.entries(x)) {
+      if (KEY[k] && (typeof val === 'string' || typeof val === 'number')) add(KEY[k], val);
+      else walk(val);
+    }
+  };
+  const files = [];
+  const month = join(refs, '月底對帳');
+  if (existsSync(month)) {
+    for (const m of readdirSync(month)) {
+      if (!existsSync(join(month, m)) || !/^\d{4}-\d{2}$/.test(m)) continue;
+      for (const sub of readdirSync(join(month, m)).filter((d) => d.startsWith('過程'))) files.push(join(month, m, sub, 'abovee.json'));
+    }
+  }
+  for (const d of readdirSync(refs).filter((x) => x.startsWith('abovee-'))) {
+    const dir = join(refs, d, '擷取');
+    if (existsSync(dir)) files.push(...readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => join(dir, f)));
+  }
+  let n = 0;
+  for (const f of files.filter((x) => existsSync(x))) { walk(JSON.parse(readFileSync(f, 'utf8'))); n += 1; }
+  const cn = join(refs, 'chart-numbers.json');
+  if (existsSync(cn)) for (const [nm, no] of Object.entries(JSON.parse(readFileSync(cn, 'utf8')))) { add('name', nm); add('chartNo', String(no).padStart(8, '0')); }
+  const st = join(refs, 'staff-names.json');
+  const walkStaff = (x, keys) => {
+    if (typeof x === 'string') add('resource', x);
+    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (keys) add('resource', k); walkStaff(y, !Array.isArray(y)); }
+  };
+  if (existsSync(st)) walkStaff(JSON.parse(readFileSync(st, 'utf8')), true);
+  for (const no of v.chartNo) add('actualChartNo', no);
+  console.log(`以前的抄錄 ${n} 份也當候選`);
+}
+writeFileSync(out, JSON.stringify(v, null, 1));
+console.log(JSON.stringify(Object.fromEntries(Object.entries(v).map(([k, a]) => [k, a.length]))));
