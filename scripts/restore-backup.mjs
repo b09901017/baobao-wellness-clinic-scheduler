@@ -80,6 +80,18 @@ export const SECTIONS = [
   { key: 'treatmentSheets', path: (r) => `customers/${r.customerId}/treatmentSheets`, parent: 'customerId' },
 ];
 
+/**
+ * 設定值（`config/app`）要寫進這個專案的那一份。**不是正式站就不帶試算表的網址與密鑰**：
+ * 備份多半是正式站匯出的，帶過去的話 staging 與模擬器的 app 一打開就推到正式那一份試算表（2026-12-01）。
+ * 寫入是 `merge`，所以那個專案自己原本的網址照舊；災難還原到正式站時整份帶。
+ */
+export function settingsFor(settings, projectId) {
+  if (!settings) return null;
+  if (projectId === PROD_PROJECT) return settings;
+  const { sheetSync, ...rest } = settings;
+  return rest;
+}
+
 // ---------------------------------------------------------------------------
 // 指令列
 // ---------------------------------------------------------------------------
@@ -387,8 +399,9 @@ async function main() {
 
   // 設定值那一份是文件不是集合，另外寫。
   if (backup.settings) {
-    await db.doc('config/app').set(reviveValue(backup.settings, 'settings'), { merge: true });
-    console.log('  設定值 config/app 寫好了');
+    const settings = settingsFor(backup.settings, projectId);
+    await db.doc('config/app').set(reviveValue(settings, 'settings'), { merge: true });
+    console.log(`  設定值 config/app 寫好了${backup.settings.sheetSync && !settings.sheetSync ? '（不是正式站：試算表的網址與密鑰不帶）' : ''}`);
   }
   // AI 的每月上限與暫停（備份檔第一次帶它是 2026-11-07；更早的備份沒有這一格 → 不動現在那一份）
   if (backup.aiConfig) {

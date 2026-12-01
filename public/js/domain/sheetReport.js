@@ -32,6 +32,7 @@ import { timeLabel } from './visitTime.js';
 // 兩個 `nameOf` 擺在同一支裡，下一個讀的人要先停下來想一下是哪一個。
 import { nameOf as variantName, fullNameOf, attendeeOf, attendeeTag } from './naming.js';
 import { giftKindOf, giftLabel, isExamNotMine, isOneTime, isOneTimeSlot } from './masterData.js';
+import { SHEET_BLOCKED_SAY } from './sheetPushTiming.js';
 
 /** 每張表的第一列。SPEC 第 4.8 節要求每張分頁都要有這句。 */
 export const READONLY_NOTICE = '⚠️ 本表由系統自動產生，請勿手動編輯。修改請至 app。';
@@ -1148,8 +1149,10 @@ const VERSION_HINT = /格式版本|只認得/;
 
 export function describeSync({
   configured = false, lastAtLabel = null, dirty = false,
-  error = null, errorAtLabel = null, skipped = [], partial = false,
+  error = null, errorAtLabel = null, skipped = [], partial = false, blocked = false,
 } = {}) {
+  // 填了、但這個環境不推（本機模擬器填著真的網址，`sheetPushTiming.js` 的 `pushableUrl()`）
+  if (!configured && blocked) return { tone: 'off', lines: [SHEET_BLOCKED_SAY] };
   if (!configured) {
     return { tone: 'off', lines: ['沒有開。網址與密鑰兩個欄位都填了才會開始推。'] };
   }

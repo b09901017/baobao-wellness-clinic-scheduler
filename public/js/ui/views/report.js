@@ -16,6 +16,7 @@ import * as configData from '../../data/config.js';
 import * as tasksData from '../../data/tasks.js';
 import * as sheetSync from '../../data/sheetSync.js';
 import { customerReport, toTSV, toCSV, describeSync, pushedSay, skippedPushSay } from '../../domain/sheetReport.js';
+import { SHEET_BLOCKED_SAY } from '../../domain/sheetPushTiming.js';
 import { todayISO } from '../../domain/dates.js';
 import { isOneTime } from '../../domain/customers.js';
 import { esc } from '../components/form.js';
@@ -153,7 +154,7 @@ function paint(el, data) {
  */
 function syncCard({ settings }) {
   const sync = settings.sheetSync ?? { url: '', token: '' };
-  const on = Boolean(sync.url && sync.token);
+  const on = sheetSync.isConfigured(settings);
   const failure = sheetSync.lastError();
   const skipped = sheetSync.lastSkipped();
 
@@ -161,6 +162,7 @@ function syncCard({ settings }) {
   // 否則像 2026-08-21 那次：`.gs` 每一次都丟例外，而畫面上什麼都沒說。
   const { tone, lines } = describeSync({
     configured: on,
+    blocked: sheetSync.isBlocked(settings),
     lastAtLabel: timeLabel(sheetSync.lastSyncedAt()),
     dirty: sheetSync.isDirty(),
     error: failure?.error ?? null,
@@ -216,8 +218,9 @@ async function saveSync(el, data) {
     toast.failed(`儲存失敗：${err.message}`);
     return;
   }
-  toast.info(url && token ? '設定好了。下次存檔就會自己推一份過去。' : '已清掉，自動同步關了。');
   data.settings = { ...data.settings, sheetSync: { url, token } };
+  if (sheetSync.isBlocked(data.settings)) toast.info(SHEET_BLOCKED_SAY);
+  else toast.info(url && token ? '設定好了。下次存檔就會自己推一份過去。' : '已清掉，自動同步關了。');
   paint(el, data);
 }
 

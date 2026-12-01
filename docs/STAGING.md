@@ -507,6 +507,9 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
   node scripts/restore-backup.mjs .local/references/排課系統備份-2026-09-02.json --project demo-scheduler --wipe --yes
 ```
 
+**還原到模擬器與 staging 時，試算表的網址與密鑰不帶**（`settingsFor()`）：備份裡那一份是正式站的，帶過去會推到正式的試算表。
+那個專案自己原本填的照舊；本機模擬器就算填了真的網址也不推。
+
 **備份檔放 `.local/references/`，不要放在程式資料夾的最外層。** 它裡面是全部客戶、健康資訊與試算表的密鑰，
 而這個 repo 是公開的。`.gitignore` 現在任何一層的 `排課系統備份-*.json` 都擋（改了檔名就擋不到），
 `.local/` 是整個資料夾都擋 —— 放那裡不用記得檔名長怎樣。
